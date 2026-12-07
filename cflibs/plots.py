@@ -10,7 +10,8 @@ import pandas as pd
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
-__all__ = ["figura_picos", "figura_correlacao", "figura_inspecao", "figura_filtros"]
+__all__ = ["figura_picos", "figura_correlacao", "figura_inspecao", "figura_filtros",
+           "figura_boltzmann"]
 
 _LAYOUT = dict(template="plotly_white", hovermode="x unified",
                xaxis_title="Comprimento de onda (nm)", yaxis_title="Intensidade (u.a.)")
@@ -96,4 +97,32 @@ def figura_inspecao(medias: pd.DataFrame, candidatos: pd.DataFrame, sim_nm: floa
     fig.update_yaxes(showticklabels=False, range=[0, sim_int * 1.2], secondary_y=True)
     fig.update_layout(title=f"Inspeção de pico: {sim_nm:.3f} nm", width=550, height=350,
                       template="plotly_white", showlegend=False)
+    return fig
+
+
+def figura_boltzmann(resultado, linhas: pd.DataFrame | None = None) -> go.Figure:
+    """Gráfico de Boltzmann: pontos usados, excluídos e retas ajustadas."""
+    import numpy as np
+
+    from .plasma import pontos_boltzmann
+
+    pts = resultado.pontos
+    fig = go.Figure()
+    for esp, g in pts.groupby("especie"):
+        fig.add_trace(go.Scatter(x=g["x"], y=g["y"], mode="markers", name=esp,
+                                 text=[f"{w:.3f} nm" for w in g["wavelength_nm"]],
+                                 hovertemplate="%{text}<br>E_k = %{x:.3f} eV<br>y = %{y:.3f}<extra></extra>"))
+        xs = np.linspace(g["x"].min(), g["x"].max(), 2)
+        fig.add_trace(go.Scatter(x=xs, y=-xs / resultado.T_eV + resultado.interceptos[esp],
+                                 mode="lines", line=dict(dash="dash"), showlegend=False))
+    if linhas is not None and "Usada_Boltzmann" in linhas:
+        exc = linhas[~linhas["Usada_Boltzmann"] & (linhas["Area_Lorentziana"] > 0)]
+        if not exc.empty:
+            pe = pontos_boltzmann(exc)
+            fig.add_trace(go.Scatter(x=pe["x"], y=pe["y"], mode="markers", name="Excluídas",
+                                     marker=dict(symbol="x", color="gray"),
+                                     text=[f"{w:.3f} nm" for w in pe["wavelength_nm"]]))
+    fig.update_layout(title=f"Gráfico de Boltzmann: T = {resultado.T_eV:.3f} eV "
+                            f"({resultado.T_K:.0f} K)", template="plotly_white",
+                      xaxis_title="E_k (eV)", yaxis_title="ln(I·λ / g_k A_ki)")
     return fig

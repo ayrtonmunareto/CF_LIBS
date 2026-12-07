@@ -51,6 +51,23 @@ def _cmd_analisar(a) -> int:
     return 0
 
 
+def _cmd_plasma(a) -> int:
+    from .pipeline import analisar_plasma
+
+    picos = pd.read_csv(a.picos)
+    stark = dict(zip(a.stark[0::2], a.stark[1::2])) if a.stark else None
+    r = analisar_plasma(picos, a.elementos, ne_cm3=a.ne, stark=stark,
+                        fwhm_instrumental_nm=a.fwhm_inst,
+                        excluir_ressonantes=not a.incluir_ressonantes, saida=a.saida)
+    b = r["boltzmann"]
+    print(f"T = {b.T_eV:.3f} ± {b.sigma_T_eV:.3f} eV ({b.T_K:.0f} K), R² = {b.r2:.3f}, "
+          f"{int(r['linhas']['Usada_Boltzmann'].sum())} linhas")
+    print(f"n_e = {r['ne_cm3']:.3g} cm⁻³; McWhirter: mínimo {r['mcwhirter']['ne_minimo']:.3g} -> "
+          f"{'passa' if r['mcwhirter']['passa'] else 'NÃO passa'}")
+    print(r["composicao"].to_string(index=False))
+    return 0
+
+
 def _cmd_configuracoes(a) -> int:
     from .io import ler_conjunto, resumo_configuracoes
 
@@ -76,6 +93,17 @@ def main(argv=None) -> int:
     pa.add_argument("--sem-fundo-linear", action="store_true")
     pa.add_argument("--html", action="store_true", help="salva gráficos Plotly em HTML")
     pa.set_defaults(func=_cmd_analisar)
+
+    pp = sub.add_parser("plasma", help="Fase B: Boltzmann, n_e, McWhirter e composição")
+    pp.add_argument("picos", help="picos.csv gerado por 'analisar'")
+    pp.add_argument("-e", "--elementos", nargs="+", required=True)
+    pp.add_argument("--ne", type=float, help="densidade eletrônica conhecida (cm⁻³)")
+    pp.add_argument("--stark", type=float, nargs="+", metavar="λ w",
+                    help="pares λ_nm w_nm (parâmetro de impacto a 1e16 cm⁻³, com referência)")
+    pp.add_argument("--fwhm-inst", type=float, default=0.0)
+    pp.add_argument("--incluir-ressonantes", action="store_true")
+    pp.add_argument("-o", "--saida", default="resultados")
+    pp.set_defaults(func=_cmd_plasma)
 
     pc = sub.add_parser("configuracoes", help="mostra as configurações de aquisição dos .esf")
     pc.add_argument("entrada")

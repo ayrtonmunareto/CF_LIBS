@@ -15,6 +15,7 @@ import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from . import database, io, kdet, matching, peaks, preprocess, simulation
@@ -182,3 +183,100 @@ def analisar(
     gravar(resumo, "resumo_kdet.csv")
     return {"medias": medias, "configuracoes": configuracoes, "filtrado": filtrado,
             "picos": p, "banco": banco, "resumo": resumo, "por_elemento": por_elemento}
+
+
+def analisar_plasma(
+    picos: pd.DataFrame,
+    elementos: list[str],
+    ne_cm3: float | None = None,
+    stark: dict | None = None,
+    fwhm_instrumental_nm: float = 0.0,
+    excluir_ressonantes: bool = True,
+    excluir_nm: list[float] | None = None,
+    tolerancia: float = 0.05,
+    janela: tuple[float, float] = (200.0, 900.0),
+    saida=None,
+) -> dict:
+    """Fase B: temperatura, densidade eletrônica, McWhirter e composição CF-LIBS.
+
+    Parameters
+    ----------
+    picos : pandas.DataFrame
+        ``picos.csv`` com o ajuste Lorentziano (``Area_Lorentziana``, ``FWHM_Fit``).
+    elementos : list of str
+        Elementos confirmados (ex.: os com ``presente`` no resumo do ALIAS).
+    ne_cm3 : float, optional
+        Densidade eletrônica conhecida. Se ``None``, é calculada por Stark.
+    stark : dict, optional
+        ``{λ_banco_nm: w_nm}`` com o parâmetro de impacto eletrônico (HWHM a
+        10¹⁶ cm⁻³) de linhas isoladas, **com referência da literatura**. A
+        média das n_e obtidas é usada.
+    fwhm_instrumental_nm : float, default 0
+        Largura instrumental, descontada do FWHM Lorentziano.
+    excluir_ressonantes : bool, default True
+        Retira do gráfico de Boltzmann as linhas que terminam no nível
+        fundamental (E_i = 0), as mais sujeitas a autoabsorção. Paliativo até
+        a correção SAC (Fase C).
+    excluir_nm : list of float, optional
+        Outras linhas do banco a excluir (ex.: as marcadas como suspeitas).
+    tolerancia : float, default 0.05
+        Casamento banco × picos depois de descontar o deslocamento (nm).
+    janela : (float, float)
+        Faixa espectral para baixar linhas.
+    saida : str or Path, optional
+        Pasta para ``linhas_boltzmann.csv`` e ``plasma.csv``.
+
+    Returns
+    -------
+    dict
+        ``boltzmann`` (:class:`plasma.ResultadoBoltzmann`), ``ne_cm3``,
+        ``mcwhirter``, ``composicao``, ``linhas`` e ``deslocamento_nm``.
+    """
+    from . import atomic, plasma
+
+    casadas, deslocs = [], {}
+    for el in elementos:
+        lin = atomic.carregar_linhas(el, *janela)
+        c, d = matching.casar_linhas_banco(lin, picos, tolerancia)
+        deslocs[el] = d
+        casadas.append(c)
+    linhas = pd.concat(casadas, ignore_index=True)
+    linhas["Area_Lorentziana"] = linhas["Area_Lorentziana_exp"]
+    usar = linhas["Area_Lorentziana"] > 0
+    if excluir_ressonantes and "Ei_eV" in linhas:
+        usar &= linhas["Ei_eV"].fillna(1) > 1e-3
+    if excluir_nm:
+        usar &= ~linhas["wavelength_nm"].round(3).isin([round(w, 3) for w in excluir_nm])
+    linhas["Usada_Boltzmann"] = usar
+    bolt = plasma.ajuste_boltzmann(linhas[usar])
+
+    if ne_cm3 is None:
+        if not stark:
+            raise ValueError("Informe ne_cm3 ou o dicionário 'stark' {λ: w} com referência.")
+        vals = []
+        for lam, w in stark.items():
+            m = (linhas["wavelength_nm"] - lam).abs() < 1e-3
+            if m.any():
+                vals.append(plasma.densidade_stark(float(linhas.loc[m, "FWHM_Fit_exp"].iloc[0]),
+                                                   w, fwhm_instrumental_nm))
+        vals = [v for v in vals if np.isfinite(v)]
+        if not vals:
+            raise ValueError("Nenhuma linha de 'stark' foi encontrada com largura válida.")
+        ne_cm3 = float(np.mean(vals))
+
+    usadas = linhas[usar]
+    dE = float((usadas["Ek_eV"] - usadas.get("Ei_eV", 0)).max())
+    mcw = plasma.criterio_mcwhirter(ne_cm3, bolt.T_eV, dE)
+    niveis = {(el, i): atomic.carregar_niveis(el, i) for el in elementos for i in (1, 2)}
+    comp = plasma.composicao_cflibs(bolt, ne_cm3, niveis)
+    if saida is not None:
+        out = Path(saida)
+        out.mkdir(parents=True, exist_ok=True)
+        linhas.to_csv(out / "linhas_boltzmann.csv", index=False)
+        pd.DataFrame([{"T_eV": bolt.T_eV, "T_K": bolt.T_K, "sigma_T_eV": bolt.sigma_T_eV,
+                       "R2": bolt.r2, "ne_cm3": ne_cm3, **{f"mcwhirter_{k}": v for k, v in mcw.items()},
+                       **{f"deslocamento_{k}_nm": v for k, v in deslocs.items()}}]
+                     ).to_csv(out / "plasma.csv", index=False)
+        comp.to_csv(out / "composicao.csv", index=False)
+    return {"boltzmann": bolt, "ne_cm3": ne_cm3, "mcwhirter": mcw, "composicao": comp,
+            "linhas": linhas, "deslocamento_nm": deslocs}

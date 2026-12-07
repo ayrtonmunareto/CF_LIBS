@@ -40,3 +40,22 @@ def test_dados_reais_cobre(tmp_path):
     for linha in (324.754, 327.396):
         assert (corr.Simulado_nm - linha).abs().min() < 0.01
     assert r["resumo"].iloc[0]["k_det_alias"] > 0.5
+
+
+@pytest.mark.skipif(not DADOS_COBRE.exists(), reason="dados reais de cobre não disponíveis")
+def test_plasma_cobre(tmp_path):
+    from cflibs import plots
+    from cflibs.pipeline import analisar_plasma
+
+    r = analisar(DADOS_COBRE, ["Cu"], cfg=Configuracao(simulador="offline"))
+    p = analisar_plasma(r["picos"], ["Cu"], ne_cm3=1e17, saida=tmp_path)
+    # Cu em LIBS: T de excitação tipicamente entre 0,5 e 1,5 eV
+    assert 0.5 < p["boltzmann"].T_eV < 1.5
+    assert 0.0 < p["deslocamento_nm"]["Cu"] < 0.1
+    assert p["composicao"]["frac_atomica"].sum() == pytest.approx(1.0)
+    assert not p["linhas"].set_index("wavelength_nm").loc[324.754, "Usada_Boltzmann"]
+    plots.figura_boltzmann(p["boltzmann"], p["linhas"])
+    r["picos"].to_csv(tmp_path / "picos.csv", index=False)
+    assert main(["plasma", str(tmp_path / "picos.csv"), "-e", "Cu", "--ne", "1e17",
+                 "-o", str(tmp_path / "cli")]) == 0
+    assert (tmp_path / "cli" / "composicao.csv").exists()
