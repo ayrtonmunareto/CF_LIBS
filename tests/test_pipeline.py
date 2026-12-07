@@ -1,0 +1,42 @@
+import os
+from pathlib import Path
+
+import pytest
+
+from cflibs.cli import main
+from cflibs.pipeline import Configuracao, analisar
+from conftest import escrever_esf, espectro_sintetico
+
+DADOS_COBRE = Path(os.environ.get("CFLIBS_DADOS_COBRE", "/mnt/project-files/dados/Cobre_amostra.rar"))
+
+
+def test_pipeline_sintetico_offline(tmp_path, sintetico):
+    r = analisar(sintetico, ["Cu"], saida=tmp_path, cfg=Configuracao(simulador="offline"))
+    res = r["resumo"].iloc[0]
+    assert res["n_correlacionadas"] >= 3
+    assert res["k_det_alias"] > 0.5
+    for nome in ["medias.csv", "espectro_filtrado.csv", "picos.csv", "correlacao_picos_Cu.csv",
+                 "banco_picos_identificados.csv", "resumo_kdet.csv"]:
+        assert (tmp_path / nome).exists(), nome
+
+
+def test_cli_offline(tmp_path):
+    pasta = tmp_path / "amostra"
+    pasta.mkdir()
+    for s in range(2):
+        escrever_esf(pasta / f"0_0{s}.esf", espectro_sintetico(seed=s))
+    assert main(["analisar", str(tmp_path), "-e", "Cu", "--simulador", "offline",
+                 "-o", str(tmp_path / "res")]) == 0
+    assert (tmp_path / "res" / "picos.csv").exists()
+
+
+@pytest.mark.skipif(not DADOS_COBRE.exists(), reason="dados reais de cobre não disponíveis")
+def test_dados_reais_cobre(tmp_path):
+    r = analisar(DADOS_COBRE, ["Cu"], saida=tmp_path, cfg=Configuracao(simulador="offline"))
+    assert len(r["configuracoes"]) == 13
+    assert len(r["picos"]) > 100
+    corr = r["por_elemento"]["Cu"]["correlacao"]
+    # as duas linhas ressonantes de Cu I precisam ser encontradas
+    for linha in (324.754, 327.396):
+        assert (corr.Simulado_nm - linha).abs().min() < 0.01
+    assert r["resumo"].iloc[0]["k_det_alias"] > 0.5

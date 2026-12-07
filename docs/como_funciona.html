@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>cflibs: como funciona (Fase A)</title>
+<style>
+@page { size: A4; margin: 20mm 18mm 20mm 18mm; }
+body { font-family: "DejaVu Serif", Georgia, serif; font-size: 10.3pt; line-height: 1.45; color: #1d1d1d; }
+h1 { font-size: 20pt; margin: 0 0 4pt 0; color: #123; }
+h2 { font-size: 13.5pt; color: #123; border-bottom: 1.2pt solid #8aa; padding-bottom: 2pt; margin-top: 18pt; page-break-after: avoid; }
+h3 { font-size: 11pt; color: #234; margin: 12pt 0 4pt 0; page-break-after: avoid; }
+p { margin: 4pt 0 6pt 0; text-align: justify; }
+code, .mono { font-family: "DejaVu Sans Mono", monospace; font-size: 8.8pt; background: #f2f4f5; padding: 0 2pt; border-radius: 2pt; }
+pre { font-family: "DejaVu Sans Mono", monospace; font-size: 8.5pt; background: #f2f4f5; padding: 6pt 8pt; border-left: 2.5pt solid #8aa; white-space: pre-wrap; page-break-inside: avoid; }
+table { border-collapse: collapse; width: 100%; margin: 6pt 0 10pt 0; font-size: 8.9pt; page-break-inside: avoid; }
+th, td { border: 0.6pt solid #bbb; padding: 3pt 5pt; vertical-align: top; text-align: left; }
+th { background: #e8eef0; }
+.eq { text-align: center; font-family: "DejaVu Serif", serif; font-style: italic; margin: 6pt 0; font-size: 10.5pt; }
+.capa { border-bottom: 2pt solid #123; padding-bottom: 8pt; margin-bottom: 10pt; }
+.sub { color: #456; font-size: 10.5pt; }
+.box { background: #f6f8f2; border: 0.8pt solid #b5c79a; padding: 6pt 9pt; margin: 8pt 0; page-break-inside: avoid; }
+.alerta { background: #fdf6ec; border: 0.8pt solid #e0b36a; padding: 6pt 9pt; margin: 8pt 0; page-break-inside: avoid; }
+figure { margin: 8pt 0; text-align: center; page-break-inside: avoid; }
+figure img { width: 100%; }
+figcaption { font-size: 8.8pt; color: #444; text-align: left; margin-top: 2pt; }
+.fluxo { display: flex; flex-wrap: wrap; gap: 4pt; align-items: center; font-family: "DejaVu Sans", sans-serif; font-size: 8pt; margin: 6pt 0 10pt 0; }
+.fluxo div.n { border: 0.8pt solid #557; background: #eef2f8; border-radius: 3pt; padding: 3pt 5pt; }
+.fluxo span { color: #557; }
+ul, ol { margin: 3pt 0 6pt 0; padding-left: 16pt; }
+li { margin: 1.5pt 0; }
+.small { font-size: 8.8pt; color: #444; }
+.pb { page-break-before: always; }
+</style>
+</head>
+<body>
+
+<div class="capa">
+<h1>cflibs: como funciona</h1>
+<div class="sub">Pipeline DP-LIBS / CF-LIBS em Python, Fase A (consolidação em pacote)<br>
+Embrapa Instrumentação, Laboratório de Óptica (São Carlos-SP) · Autor: Ayrton (ICMC/USP) · Supervisor: Dr. Paulino Ribeiro Villas Boas<br>
+Versão do pacote 0.1.0 · 7 de dezembro de 2026 · branch <span class="mono">claude/project-thread-k4sjsj</span> do repositório <span class="mono">CF_LIBS</span></div>
+</div>
+
+<h2>1. Resumo</h2>
+<p>O código do notebook <span class="mono">CF-LIBS_pipeline_limpo.ipynb</span> foi transformado no pacote Python <span class="mono">cflibs</span>, com um módulo por etapa, funções documentadas (docstrings estilo NumPy), um pipeline único, uma linha de comando e 22 testes automáticos. As ferramentas e a sequência de ideias do notebook foram mantidas: rarfile, PCHIP, top-hat, wavelet sym8, Savitzky-Golay, segunda derivada, Lorentzianas, simLIBS, correlação a ±0,2 nm, ajuste de escala por razão de linhas, k<sub>det</sub> e banco cumulativo, todos com gráficos Plotly. As chamadas a <span class="mono">input()</span> foram retiradas da lógica: ambiguidades e conflitos agora são resolvidos por regras automáticas e devolvidos numa tabela para o operador revisar.</p>
+<p>O pipeline foi executado de ponta a ponta com os 13 espectros de <span class="mono">Cobre_amostra.rar</span>. Ele detectou 229 picos e encontrou as linhas de Cu I em 324,75, 327,40, 515,32 e 521,82 nm. O k<sub>det</sub> do projeto ficou em 0,77 ("presença provável") e o k<sub>det</sub> do ALIAS em 0,79, acima do limiar de 0,5 (Cu presente). A seção 7 mostra os resultados; as seções 8 a 10 listam as decisões pendentes e as sugestões para concluir o projeto.</p>
+
+<h2>2. O que mudou no repositório</h2>
+<table>
+<tr><th>Antes (abr/2026)</th><th>Agora</th></tr>
+<tr><td><span class="mono">Testes.ipynb</span>, <span class="mono">Untitled1.ipynb</span> e <span class="mono">Testes_02.ipynb</span> (vazio) na raiz; README só com o título.</td>
+<td><span class="mono">notebooks/arquivo/</span> guarda os notebooks antigos (histórico de ideias, inclusive a consulta ao NIST via astroquery). <span class="mono">notebooks/CF-LIBS_pipeline_limpo.ipynb</span> é a referência. <span class="mono">notebooks/exemplo_cflibs.ipynb</span> refaz o fluxo com o pacote. O arquivo vazio foi removido.</td></tr>
+<tr><td>Sem pacote, sem testes.</td><td><span class="mono">cflibs/</span> (9 módulos), <span class="mono">tests/</span> (22 testes), <span class="mono">pyproject.toml</span> (instalável com <span class="mono">pip</span>, comando <span class="mono">cflibs</span>), <span class="mono">.gitignore</span> (dados brutos e CSVs fora do Git).</td></tr>
+</table>
+<div class="alerta"><b>Dados.</b> O repositório é público, então <span class="mono">Cobre_amostra.rar</span> <b>não</b> foi enviado ao GitHub. Ele está nos arquivos do projeto, em <span class="mono">dados/Cobre_amostra.rar</span>, e o teste com dados reais roda automaticamente quando o arquivo está disponível. O <span class="mono">Testes_3.ipynb</span> (94 MB) também ficou de fora, porque passa do limite recomendado do GitHub.</div>
+
+<h3>Estrutura do pacote</h3>
+<table>
+<tr><th>Módulo</th><th>Função principal</th><th>Etapa do notebook</th><th>CSV gerado</th></tr>
+<tr><td>io</td><td><span class="mono">processar_espectros</span>, <span class="mono">resumo_configuracoes</span></td><td>Pré processamento</td><td>medias.csv, configuracoes.csv</td></tr>
+<tr><td>preprocess</td><td><span class="mono">pre_processar</span></td><td>PCHIP, linha de base, Savitzky-Golay</td><td>espectro_filtrado.csv</td></tr>
+<tr><td>peaks</td><td><span class="mono">detectar_picos</span>, <span class="mono">filtrar_por_fwhm</span>, <span class="mono">ajustar_lorentzianas</span></td><td>Identificação dos picos, Curvas Lorentzianas</td><td>picos.csv</td></tr>
+<tr><td>simulation</td><td><span class="mono">simular_simlibs</span>, <span class="mono">simular_por_linhas</span>, <span class="mono">picos_simulados</span></td><td>Simulação de picos</td><td>simulado_El.csv, picos_simulados_El.csv</td></tr>
+<tr><td>matching</td><td><span class="mono">correlacionar_picos</span>, <span class="mono">resolver_ambiguidades</span>, <span class="mono">ajustar_escala_por_razao</span></td><td>Correlação; plot com correlação</td><td>correlacao_picos_El.csv, ambiguos_El.csv</td></tr>
+<tr><td>kdet</td><td><span class="mono">kdet_projeto</span>, <span class="mono">kdet_alias</span></td><td>calcular_certeza_material</td><td>resumo_kdet.csv</td></tr>
+<tr><td>database</td><td><span class="mono">salvar_confirmados</span>, <span class="mono">adicionar_desconhecidos</span></td><td>banco de picos</td><td>banco_picos_identificados.csv</td></tr>
+<tr><td>plots</td><td><span class="mono">figura_picos</span>, <span class="mono">figura_correlacao</span>, <span class="mono">figura_inspecao</span></td><td>todos os gráficos Plotly</td><td>.html</td></tr>
+<tr><td>pipeline, cli</td><td><span class="mono">analisar</span>, comando <span class="mono">cflibs</span></td><td>(novo) pipeline único</td><td>todos acima</td></tr>
+</table>
+
+<h3>Fluxo de dados</h3>
+<div class="fluxo">
+<div class="n">.rar / .esf</div><span>→</span><div class="n">medias.csv</div><span>→</span><div class="n">PCHIP 5x</div><span>→</span><div class="n">top-hat 120</div><span>→</span><div class="n">wavelet sym8</div><span>→</span><div class="n">SG 7/4</div><span>→</span><div class="n">espectro_filtrado.csv</div><span>→</span><div class="n">−d²I/dλ²</div><span>→</span><div class="n">filtro FWHM</div><span>→</span><div class="n">Lorentz + reta</div><span>→</span><div class="n">picos.csv</div>
+</div>
+<div class="fluxo">
+<div class="n">simLIBS ou tabela offline</div><span>→</span><div class="n">picos_simulados</div><span>→</span><div class="n">correlação ±0,2 nm</div><span>→</span><div class="n">ambiguidades</div><span>→</span><div class="n">escala por razão</div><span>→</span><div class="n">k<sub>det</sub> (projeto e ALIAS)</div><span>→</span><div class="n">banco_picos_identificados.csv</div>
+</div>
+
+<h2>3. Como usar</h2>
+<pre># instalação (na pasta do repositório)
+pip install -e ".[sim,dev]"          # pacote + simLIBS + pytest
+sudo apt-get install unrar            # para ler .rar (ou unar / bsdtar)
+
+# linha de comando
+cflibs configuracoes Cobre_amostra.rar
+cflibs analisar Cobre_amostra.rar -e Cu Fe Ca --html -o resultados/
+
+# Python
+from cflibs.pipeline import analisar, Configuracao
+r = analisar("Cobre_amostra.rar", ["Cu"], saida="resultados", cfg=Configuracao())
+r["resumo"]                                  # k_det por elemento
+r["por_elemento"]["Cu"]["ambiguos"]          # linhas com mais de um candidato
+
+# rodar os testes
+pytest</pre>
+<p>No Colab, a primeira célula de <span class="mono">notebooks/exemplo_cflibs.ipynb</span> instala o pacote direto do GitHub. As escolhas que antes eram digitadas viram parâmetros: o elemento é argumento de função; a escolha de um pico ambíguo é <span class="mono">escolhas={515.32: 1}</span> (índice do candidato), <span class="mono">{515.32: 515.37}</span> (comprimento de onda digitado) ou <span class="mono">{515.32: None}</span> (descartar); o menu [1]/[2]/[3] do banco vira <span class="mono">decisoes={324.80: "substituir" | "manter" | "ambos"}</span>.</p>
+<p>O simulador padrão (<span class="mono">simulador="auto"</span>) tenta o simLIBS, que consulta o NIST LIBS Database pela internet. Se não houver acesso, usa uma tabela offline de linhas de Cu I embutida no pacote e avisa. A tabela offline serve só para testes.</p>
+
+<h2>4. Dados de teste e configurações de aquisição</h2>
+<p><span class="mono">Cobre_amostra.rar</span> contém a pasta <span class="mono">t 0,5 us</span> com 13 arquivos <span class="mono">.esf</span> (<span class="mono">0_00</span> a <span class="mono">0_12</span>), um disparo cada. O nome da pasta deve indicar o intervalo de 0,5 µs entre os dois pulsos. O cabeçalho de cada arquivo traz as configurações abaixo, iguais nos 13 arquivos. Agora elas são lidas automaticamente (<span class="mono">configuracoes.csv</span>).</p>
+<table>
+<tr><th>Parâmetro</th><th>Valor no arquivo</th><th>Interpretação</th></tr>
+<tr><td>Espectrômetro</td><td>ARYELLE (série 341 029/14)</td><td>Echelle LTB; 55 ordens (31 a 85), escala em nm</td></tr>
+<tr><td>Detector</td><td>Andor DH334T-18F-03, ICCD</td><td>iStar, pixel de 13 µm, ADC 16 bits</td></tr>
+<tr><td>delay time</td><td>300000</td><td>0,3 µs se a unidade for ps (padrão do SDK Andor); <b>confirmar</b></td></tr>
+<tr><td>ICCD gate width</td><td>100000</td><td>0,1 µs se em ps; <b>confirmar</b></td></tr>
+<tr><td>ICCD gain / gate mode</td><td>2000 / 5</td><td></td></tr>
+<tr><td>exposure time</td><td>905</td><td>ms</td></tr>
+<tr><td>Laser frequency</td><td>10 Hz</td><td></td></tr>
+<tr><td>Number of averaged spectra</td><td>1</td><td>cada arquivo é um disparo</td></tr>
+<tr><td>Pontos por espectro</td><td>38 467</td><td>273,8 a 771,5 nm, passo mediano 0,012 nm</td></tr>
+<tr><td>Data e hora</td><td>11/12/2025, 15:52:25 a 15:52:41</td><td></td></tr>
+</table>
+<p class="small">Formato .esf: cabeçalho <span class="mono">chave=valor</span> até <span class="mono">[data section]</span>; depois, linhas <span class="mono">λ;pixel;intensidade;ordem</span>. O notebook lia com <span class="mono">skiprows=40</span>; o pacote procura o marcador, então funciona mesmo que o cabeçalho mude de tamanho.</p>
+
+<h2 class="pb">5. Como funciona, etapa por etapa</h2>
+
+<h3>5.1 Leitura e média (io)</h3>
+<p>Cada <span class="mono">.esf</span> vira uma coluna <span class="mono">&lt;pasta&gt;_&lt;arquivo&gt;</span> alinhada pelo comprimento de onda (<span class="mono">individuais.csv</span>). A média simples de todas as colunas gera <span class="mono">medias.csv</span>. O código antigo usava <span class="mono">groupby(axis=1)</span>, que <b>não existe mais no pandas 3</b>; o pacote usa <span class="mono">mean(axis=1)</span> e oferece também a média por amostra (<span class="mono">por_amostra=True</span>). Se o <span class="mono">rarfile</span> falhar, o pacote extrai o .rar com <span class="mono">unrar</span>, <span class="mono">unar</span>, <span class="mono">bsdtar</span> ou <span class="mono">7z</span>, o que estiver instalado.</p>
+
+<h3>5.2 Pré-processamento (preprocess)</h3>
+<p><b>PCHIP 5x.</b> O espectro é reamostrado numa grade uniforme com 5 vezes mais pontos pelo interpolador cúbico de Hermite monotônico (Fritsch e Carlson, 1980). Ele preserva a monotonicidade entre pontos e, por isso, não cria máximos falsos, como acontecia com spline e Akima em ~360 e ~613 nm.</p>
+<p><b>White top-hat (tamanho 120).</b> Remove o contínuo (bremsstrahlung e recombinação): <span class="eq">I<sub>sem fundo</sub> = I − (I ⊖ B) ⊕ B</span>, com B um elemento plano de 120 pontos (≈ 0,3 nm na grade 5x). Observação: com esse tamanho, as asas Lorentzianas mais largas que ~0,15 nm também são parcialmente removidas. O sinal filtrado serve só de guia para a detecção; altura e área vêm do espectro sem filtro (ver 5.3).</p>
+<p><b>Wavelet sym8, limiar rígido.</b> O ruído é estimado pela mediana absoluta dos coeficientes de detalhe e o limiar universal (Donoho e Johnstone, 1994) é atenuado por 0,3, como no notebook:</p>
+<div class="eq">σ = mediana(|d|) / 0,6745,&nbsp;&nbsp;&nbsp; τ = 0,3 · σ · √(2 ln N)</div>
+<p>Coeficientes com |d| &lt; τ são zerados (modo <i>hard</i>), os demais ficam intactos, o que preserva a amplitude dos picos.</p>
+<p><b>Savitzky-Golay 7/4.</b> Polimento final com janela curta, como recomenda o Dossiê (§3.1). O notebook usava janela 31 e ordem 3; num pico sintético de FWHM 0,06 nm, 31/3 reduz a altura cerca de 6 % a mais que 7/4 (teste <span class="mono">test_savgol_curto_achata_menos</span>). As duas versões foram rodadas no cobre: 7/4 detecta 235 picos antes do filtro de largura, contra 207 com 31/3, e encontra as mesmas linhas de Cu. Intensidades negativas são cortadas em zero em todas as etapas.</p>
+
+<h3>5.3 Picos (peaks)</h3>
+<p><b>Segunda derivada.</b> Os picos são os máximos de −d²I/dλ², calculada por Savitzky-Golay (janela 13, ordem 3) sobre o sinal filtrado, com altura mínima de 0,5 % e proeminência de 1 % do máximo, largura mínima de 9 pontos e distância de 5 pontos (parâmetros do notebook). A segunda derivada separa linhas sobrepostas (ombros). A intensidade é lida no espectro PCHIP sem filtro.</p>
+<p><b>FWHM e SNR.</b> A largura a meia altura vem de <span class="mono">peak_widths</span> no sinal filtrado. <b>Correção:</b> o máximo da derivada às vezes cai 1 ou 2 pontos ao lado do máximo do sinal, e o notebook devolvia FWHM = 0 nesses casos (inclusive em Cu 324,75 nm). O pacote procura o máximo local a ±5 pontos antes de medir. Foi incluída a coluna SNR prevista no Dossiê: altura no sinal sem fundo dividida pelo desvio-padrão do ruído, estimado pela MAD das diferenças do espectro médio.</p>
+<p><b>Filtro de largura (Dossiê §3.2).</b> A referência é a mediana do FWHM dos 20 % picos mais intensos. Picos fora de [0,3; 3] × referência são descartados, exceto os "soberanos", com intensidade acima de 5 % do máximo (para não perder linhas fortes alargadas por efeito Stark). Os fatores 0,3 e 3 não estavam escritos no Dossiê e foram escolhidos aqui (parâmetros ajustáveis). No cobre, o filtro removeu 6 de 235 picos.</p>
+<p><b>Ajuste Lorentziano.</b> O alargamento Stark produz perfis Lorentzianos (Griem, 1974; Konjević, 1999). Picos a menos de 0,5 nm são ajustados juntos, numa janela de ±1 nm, por mínimos quadrados com limites (região de confiança refletiva):</p>
+<div class="eq">I(λ) = Σ<sub>j</sub> A<sub>j</sub> γ<sub>j</sub>² / [(λ − λ<sub>0j</sub>)² + γ<sub>j</sub>²] + a + b(λ − λ̄),&nbsp;&nbsp;&nbsp; Área<sub>j</sub> = π A<sub>j</sub> γ<sub>j</sub>,&nbsp;&nbsp; γ = FWHM/2</div>
+<p>Os limites são os do notebook (centro ±0,1 nm, γ entre 0,005 nm e min(1,5·FWHM/2; 0,08 nm)). O termo de reta local <i>a + b(λ − λ̄)</i> está descrito no Dossiê, mas faltava no código. Como o ajuste é feito no espectro médio <i>com</i> fundo, sem a reta o contínuo era somado à área. Com a reta, o piso da amplitude passou a 0. No teste sintético, a área recuperada fica a menos de 10 % da verdadeira e o FWHM a menos de 0,01 nm.</p>
+
+<h3>5.4 Espectro teórico (simulation)</h3>
+<p><span class="mono">simular_simlibs</span> chama o simLIBS com os parâmetros do notebook (T<sub>e</sub> = 1 eV, n<sub>e</sub> = 10¹⁷ cm⁻³, poder de resolução 100 000, até 3 vezes ionizado, um elemento a 100 %). <span class="mono">simular_por_linhas</span> é a alternativa offline: cada linha recebe a intensidade de Boltzmann em LTE e um perfil Lorentziano,</p>
+<div class="eq">I<sub>ki</sub> ∝ (g<sub>k</sub> A<sub>ki</sub> / λ) · exp(−E<sub>k</sub> / k<sub>B</sub>T)</div>
+<p>(Ciucci et al., 1999; Tognoni et al., 2010). É a mesma equação do gráfico de Boltzmann da Fase B, então essa função já é um primeiro passo da física CF-LIBS. Os picos teóricos passam pela mesma detecção (janela 9, distância 11, limiares do notebook) e pelo ajuste Lorentziano, com os limites usados no simulado.</p>
+
+<h3>5.5 Correlação, ambiguidades e escala (matching)</h3>
+<p>Todo par com |λ<sub>sim</sub> − λ<sub>exp</sub>| ≤ 0,2 nm vira candidato. Se uma linha simulada tem um único candidato, ele é aceito ("unico"). Se tem vários, a regra automática escolhe o mais próximo ("automatico") e a linha aparece em <span class="mono">ambiguos_El.csv</span>, com os candidatos numerados como no mini-gráfico do notebook (<span class="mono">plots.figura_inspecao</span>, ±0,5 nm). As escolhas do operador ("operador") têm prioridade.</p>
+<p><b>Escala por razão de linhas.</b> Os pares de linhas são percorridos do mais intenso para o menos intenso. O primeiro par cuja razão experimental concorda com a simulada, |(I<sub>1</sub>/I<sub>2</sub>)<sub>exp</sub> / (I<sub>1</sub>/I<sub>2</sub>)<sub>sim</sub> − 1| &lt; 0,2, é tomado como opticamente fino e define o fator de escala (média de I<sub>exp</sub>/I<sub>sim</sub> das duas linhas). A ideia é pular linhas ressonantes autoabsorvidas, como Cu 324,75 nm. Sem par válido, usa-se o pico mais intenso, como no notebook.</p>
+
+<h3>5.6 Certeza de identificação (kdet)</h3>
+<p><b>k<sub>det</sub> do projeto</b> (notebook + Dossiê §4): média ponderada de</p>
+<table>
+<tr><th>Sub-índice</th><th>Definição</th><th>Peso</th></tr>
+<tr><td>S<sub>λ</sub></td><td>1 − (erro médio de posição) / 0,2 nm</td><td>0,15</td></tr>
+<tr><td>S<sub>I</sub></td><td>Pearson(I<sub>sim</sub>, I<sub>exp</sub>), truncado em 0</td><td>0,15</td></tr>
+<tr><td>S<sub>A</sub></td><td>Pearson das áreas Lorentzianas, truncado em 0</td><td>0,15</td></tr>
+<tr><td>S<sub>H</sub></td><td>1 − desvio médio de ranking / n, empate se diferença &lt; 15 %</td><td>0,20</td></tr>
+<tr><td>S<sub>C</sub></td><td>fração das linhas críticas (≥ 80 % do máximo teórico) encontradas</td><td>0,15</td></tr>
+<tr><td>S<sub>D</sub></td><td>linhas correlacionadas / linhas teóricas na janela</td><td>0,20</td></tr>
+<tr><td>S<sub>W</sub></td><td>conformidade de largura (nova, ver 8)</td><td>0 (só informativo)</td></tr>
+</table>
+<p>Faixas de status: &gt; 0,85 alta confirmação; &gt; 0,65 presença provável; &gt; 0,40 indícios fracos; abaixo disso, não detectado.</p>
+<p><b>k<sub>det</sub> do ALIAS</b> (Noël et al., 2025, eqs. 3 a 6), implementado para comparação, com ε<sub>i</sub> a emissividade teórica e N o número de linhas detectadas:</p>
+<div class="eq">k<sub>sim</sub> = Σε<sub>i</sub>I<sub>i</sub> / (‖ε‖·‖I‖),&nbsp;&nbsp; k<sub>rate</sub> = Σt<sub>i</sub>ε<sub>i</sub> / Σε<sub>i</sub>,&nbsp;&nbsp; k<sub>shift</sub> = 1 − |λ<sub>th</sub> − λ<sub>exp</sub>|/Δλ (média ponderada por ε)</div>
+<div class="eq">k<sub>det</sub> = k<sub>rate</sub> · [ k<sub>shift</sub>/N + (N − 1)/N · k<sub>sim</sub> ],&nbsp;&nbsp;&nbsp; presente se k<sub>det</sub> &gt; C<sub>th</sub> = 0,5</div>
+
+<h3>5.7 Banco cumulativo (database)</h3>
+<p>Mesmas regras do notebook (Dossiê §3.3): pico novo entra; conflito só com o mesmo elemento ou com "Desconhecido" atualiza em silêncio; conflito com outro elemento segue a decisão do operador (substituir, manter ou ambos). Sem decisão, o registro existente é mantido e o conflito volta como "pendente" para a interface perguntar. No fim, os picos sem registro entram como "Desconhecido".</p>
+
+<h2 class="pb">6. Testes automáticos</h2>
+<p>22 testes (<span class="mono">pytest</span>, ~8 s) cobrem leitura e metadados de .esf, médias, ausência de máximos falsos no PCHIP, remoção de fundo, preservação de altura, detecção das 5 linhas de um espectro sintético de Cu, FWHM, área Lorentziana (erro &lt; 10 %), agrupamento de ombros, filtro de largura com intensidade soberana, correlação e escolhas do operador, escala que pula o par autoabsorvido, fórmulas do ALIAS, k<sub>det</sub> = 1 num caso perfeito, regras do banco, o pipeline e a CLI. O teste <span class="mono">test_dados_reais_cobre</span> roda o pipeline nos 13 espectros reais e exige encontrar 324,75 e 327,40 nm com k<sub>det</sub> do ALIAS &gt; 0,5. Todos passam.</p>
+
+<h2>7. Resultado com o cobre</h2>
+<figure><img src="fig_espectro.png"><figcaption><b>Figura 1.</b> Espectro médio com os picos do banco. Em vermelho, as 4 linhas de Cu I identificadas com a tabela offline; em azul, os 223 picos ainda "Desconhecido". Os rótulos com "?" são hipóteses a confirmar com o simLIBS.</figcaption></figure>
+<figure><img src="fig_zoom.png"><figcaption><b>Figura 2.</b> Detalhe de Cu I 324,75/327,40 nm (esquerda) e 515,32/521,82 nm (direita): média bruta, sinal filtrado usado na detecção, picos da segunda derivada e Lorentzianas ajustadas ao espectro bruto. O sinal filtrado é mais estreito que o bruto porque o top-hat remove parte das asas.</figcaption></figure>
+<table>
+<tr><th>Linha Cu I (sim.)</th><th>Experimental</th><th>Δλ (nm)</th><th>I<sub>exp</sub></th><th>I<sub>sim</sub> (rel.)</th><th>Origem</th></tr>
+<tr><td>324,752</td><td>324,784</td><td>0,032</td><td>239 661</td><td>1,000</td><td>único</td></tr>
+<tr><td>327,397</td><td>327,421</td><td>0,025</td><td>74 783</td><td>0,508</td><td>único</td></tr>
+<tr><td>515,322</td><td>515,366</td><td>0,044</td><td>182 134</td><td>0,025</td><td>automático (2 candidatos)</td></tr>
+<tr><td>521,822</td><td>521,867</td><td>0,045</td><td>111 818</td><td>0,047</td><td>único</td></tr>
+</table>
+<table>
+<tr><th>S<sub>λ</sub></th><th>S<sub>I</sub></th><th>S<sub>A</sub></th><th>S<sub>H</sub></th><th>S<sub>C</sub></th><th>S<sub>D</sub></th><th>S<sub>W</sub></th><th>k<sub>det</sub> projeto</th><th>k<sub>sim</sub></th><th>k<sub>rate</sub></th><th>k<sub>shift</sub></th><th>k<sub>det</sub> ALIAS</th></tr>
+<tr><td>0,82</td><td>0,47</td><td>0,52</td><td>0,75</td><td>1,00</td><td>1,00</td><td>0,79</td><td><b>0,77</b></td><td>0,78</td><td>1,00</td><td>0,85</td><td><b>0,79</b></td></tr>
+</table>
+<figure><img src="fig_correlacao.png"><figcaption><b>Figura 3.</b> Linhas de Cu I simuladas, reescaladas pelo pico mais intenso, sobre o espectro experimental.</figcaption></figure>
+<h3>O que o teste mostra</h3>
+<ul>
+<li><b>Deslocamento sistemático de +0,03 a +0,045 nm</b> entre o espectro e as posições do NIST (no ar). É pequeno diante da tolerância de 0,2 nm, mas cresce com λ, o que sugere uma calibração de comprimento de onda a revisar. Não é efeito vácuo-ar: essa conversão daria ~+0,09 nm em 325 nm.</li>
+<li><b>Autoabsorção forte.</b> Em LTE a 1 eV, 324,75 nm deveria ser ~40 vezes mais intensa que 515,32 nm; no espectro, a razão é só 1,3. Pelo mesmo motivo, Cu I 510,55 e 578,21 nm (linhas que terminam no nível metaestável) aparecem fortes no espectro (~95 000 e ~100 000), mas ficam abaixo de 2,5 % na simulação e por isso caem como "Desconhecido". Isso é esperado num metal puro e mostra por que a Fase C (SAC) é essencial antes de quantificar.</li>
+<li><b>Nenhum par opticamente fino</b> foi encontrado com tolerância de 20 %. Por isso a escala usou o pico mais intenso, justamente o autoabsorvido. Além da autoabsorção, a eficiência espectral do sistema (ICCD + echelle) muda as razões entre linhas distantes: 515/521 nm sai 1,6 no experimento e 0,54 na teoria.</li>
+<li><b>Outros elementos.</b> Picos fortes não atribuídos em 393,4, 396,9 e 422,7 nm (Ca?), 394,4 nm (Al?), 589,0 e 589,6 nm (Na?) e 744,2 e 746,9 nm (N do ar?). Precisam ser testados com o simLIBS (Ca, Al, Na, N, Fe, Zn).</li>
+</ul>
+
+<h2 class="pb">8. Diferenças código × Dossiê: como ficaram</h2>
+<p>Regra do projeto: em divergência vale o Dossiê, salvo decisão contrária. Como o Ayrton estava ausente, as decisões abaixo foram tomadas com essa regra e ficam como parâmetros, fáceis de inverter. As marcadas "pendente" precisam de confirmação.</p>
+<table>
+<tr><th>Ponto</th><th>Notebook</th><th>Dossiê</th><th>No pacote</th></tr>
+<tr><td>Polimento Savitzky-Golay</td><td>janela 31, ordem 3</td><td>janela 5 a 7, ordem 4</td><td>7/4 (Dossiê); 31/3 por parâmetro</td></tr>
+<tr><td>Reta local no ajuste Lorentziano</td><td>ausente</td><td>"intercepto linear local"</td><td>incluída (<span class="mono">fundo_linear=True</span>)</td></tr>
+<tr><td>Filtro dinâmico de FWHM</td><td>ausente</td><td>mediana dos 20 % mais intensos + soberania &gt; 5 %</td><td>implementado; faixa [0,3; 3]× escolhida aqui (<b>pendente</b>)</td></tr>
+<tr><td>Coluna SNR em picos.csv</td><td>ausente</td><td>prevista</td><td>incluída</td></tr>
+<tr><td>Linhas críticas (S<sub>C</sub>)</td><td>≥ 70 % do máximo</td><td>≥ 80 %</td><td>80 % (Dossiê)</td></tr>
+<tr><td>Sub-índice de largura S<sub>W</sub></td><td>ausente (havia S<sub>A</sub>)</td><td>logística assimétrica, fator 1,20</td><td>implementado com peso 0. A fórmula exata se perdeu com a conversa do Gemini; a versão do pacote é uma interpretação (<b>pendente</b>: fórmula e peso)</td></tr>
+<tr><td>Tolerância da razão de pares</td><td>0,2 (o 0,7 foi parar na variável do fator de escala)</td><td>"tolerância de 70 %"</td><td>0,2 (<b>pendente</b>). Com 70 %, o par 324,75/327,40, que é autoabsorvido, seria aceito; o objetivo do diagnóstico se perde</td></tr>
+<tr><td>Janela do mini-gráfico de ambiguidade</td><td>±0,4 nm</td><td>±0,5 nm</td><td>±0,5 nm</td></tr>
+<tr><td>k<sub>det</sub></td><td>6 sub-índices, pesos próprios</td><td>sub-índices; ALIAS como base</td><td>os dois calculados lado a lado (<b>pendente</b>: qual fica no v1.0)</td></tr>
+</table>
+<p class="small">Correções que não dependem do Dossiê: FWHM = 0 quando o máximo da derivada não coincidia com o máximo do sinal; <span class="mono">groupby(axis=1)</span> incompatível com pandas 3; modo wavelet <span class="mono">"per"</span> renomeado para <span class="mono">"periodization"</span>; leitura do cabeçalho por marcador em vez de <span class="mono">skiprows=40</span>.</p>
+
+<h2>9. Limitações conhecidas</h2>
+<ul>
+<li>O simLIBS precisa de acesso a physics.nist.gov. No ambiente onde estes testes rodaram esse acesso estava bloqueado, então a validação usou a tabela offline com 12 linhas de Cu I. No Colab ou na rede da Embrapa o simLIBS deve funcionar normalmente. Vale rodar <span class="mono">cflibs analisar ... -e Cu</span> lá e comparar.</li>
+<li>A tabela offline de Cu I tem valores arredondados do NIST, só para testes. Não deve ser usada em quantificação.</li>
+<li>A unidade de <span class="mono">delay time</span> e <span class="mono">gate width</span> nos .esf não está no arquivo; a leitura em ps é uma suposição.</li>
+<li>Só um conjunto de dados (cobre, um interpulso) foi testado. Os parâmetros de detecção foram ajustados no notebook para esse tipo de espectro.</li>
+</ul>
+
+<h2 class="pb">10. Sugestões para concluir e melhorar</h2>
+<h3>Fase B: física CF-LIBS (próximo passo)</h3>
+<ol>
+<li><b>Banco atômico local.</b> Baixar do NIST ASD, uma vez por elemento, as tabelas de linhas (λ, A<sub>ki</sub>, g<sub>k</sub>, E<sub>k</sub>, E<sub>i</sub>, espécie) e de níveis, e guardar em cache. O código de <span class="mono">astroquery</span> dos notebooks antigos é um bom começo. Isso também substitui a tabela offline e remove a dependência de rede.</li>
+<li><b>Conversão vácuo-ar</b> (Edlén, 1966; Birch e Downs, 1993) acima de 200 nm, conforme a regra do projeto, aplicada ao banco antes do casamento.</li>
+<li><b>Gráfico de Boltzmann e Saha-Boltzmann</b> para T<sub>e</sub>: ln(Iλ/g<sub>k</sub>A<sub>ki</sub>) × E<sub>k</sub>, com regressão ponderada e incerteza (Aragón e Aguilera, 2008). A função <span class="mono">simular_por_linhas</span> já usa a mesma equação.</li>
+<li><b>Densidade eletrônica por Stark</b>: n<sub>e</sub> = (Δλ<sub>Stark</sub>/2w)·10¹⁶ cm⁻³ a partir do FWHM Lorentziano já ajustado, descontada a largura instrumental, que deve ser medida com uma lâmpada ou com linhas finas. Para Cu, usar 515,32 ou 521,82 nm, que são menos autoabsorvidas, ou H<sub>α</sub> 656,3 nm se estiver presente.</li>
+<li><b>Funções de partição U(T)</b> pelos níveis do NIST, <b>equação de Saha</b> para a razão iônica, interceptos → densidades e <b>normalização</b> ΣC = 100 % (Ciucci et al., 1999; Tognoni et al., 2010).</li>
+</ol>
+<h3>Fase C: auditoria</h3>
+<ol>
+<li><b>McWhirter</b>: n<sub>e</sub> ≥ 1,6·10¹² T<sup>1/2</sup> (ΔE)³ cm⁻³, mais os critérios temporais e espaciais de Cristoforetti et al. (2010). Gerar "Pass/Fail" por execução.</li>
+<li><b>SAC</b> (El Sherbini et al., 2005) por razão de linhas da mesma espécie, excluindo da regressão as linhas autoabsorvidas. O teste com cobre mostra que isso é indispensável (324,75 nm está fortemente autoabsorvida).</li>
+<li><b>Resposta espectral</b>: calibrar a eficiência do sistema com lâmpada de deutério e halogênio, ou corrigir pelas razões de linhas de um padrão. Sem isso, razões entre 300 e 500 nm ficam distorcidas (ver seção 7).</li>
+<li><b>Calibração de λ</b>: estimar o deslocamento por linhas conhecidas (Cu, N, O, H) e corrigir antes do casamento. Hoje ele é de +0,03 a +0,045 nm.</li>
+</ol>
+<h3>Fase D: validação e lançamento</h3>
+<ol>
+<li><b>Interface Streamlit</b> usando <span class="mono">cflibs.plots</span>: upload do .rar, tabela de configurações, gráficos, revisão das ambiguidades com <span class="mono">figura_inspecao</span> e botões para as decisões do banco. Os pontos de interação já estão isolados (<span class="mono">escolhas</span> e <span class="mono">decisoes</span>), então a interface só precisa preencher esses dicionários.</li>
+<li><b>Validação</b> em 3 a 5 matrizes (metal certificado, solo, padrão geológico) e com vários interpulsos (a pasta "t 0,5 us" sugere uma varredura de tempos). Média por pasta com <span class="mono">media_espectros(por_amostra=True)</span>.</li>
+<li><b>Integração contínua</b> (GitHub Actions rodando <span class="mono">pytest</span>), documentação Sphinx/ReadTheDocs, publicação no PyPI e artigo de software (JOSS ou Spectrochimica Acta B).</li>
+<li><b>Qualidade da identificação</b>: limiar de emissividade por elemento ("database threshold" do ALIAS) no lugar dos limiares fixos de 2,5 %/1 % na detecção do simulado. Isso traria de volta Cu 510,55 e 578,21 nm. Também vale testar vários elementos juntos, para tratar interferências.</li>
+<li><b>Dados</b>: o repositório é público. Se os espectros forem compartilháveis, um conjunto pequeno de exemplo (2 ou 3 .esf) facilitaria testes e o artigo; senão, mantê-los fora do Git, como está.</li>
+</ol>
+
+<h2>Referências</h2>
+<ol class="small">
+<li>Aragón C., Aguilera J. A. Characterization of laser induced plasmas by optical emission spectroscopy: A review of experiments and methods. <i>Spectrochim. Acta B</i> 63 (2008) 893–916.</li>
+<li>Birch K. P., Downs M. J. An updated Edlén equation for the refractive index of air. <i>Metrologia</i> 30 (1993) 155–162.</li>
+<li>Ciucci A. et al. New procedure for quantitative elemental analysis by laser-induced plasma spectroscopy. <i>Appl. Spectrosc.</i> 53 (1999) 960–964.</li>
+<li>Cristoforetti G. et al. Local thermodynamic equilibrium in laser-induced breakdown spectroscopy: beyond the McWhirter criterion. <i>Spectrochim. Acta B</i> 65 (2010) 86–95.</li>
+<li>Donoho D. L., Johnstone I. M. Ideal spatial adaptation by wavelet shrinkage. <i>Biometrika</i> 81 (1994) 425–455.</li>
+<li>Edlén B. The refractive index of air. <i>Metrologia</i> 2 (1966) 71–80.</li>
+<li>El Sherbini A. M. et al. Evaluation of self-absorption coefficients of aluminum emission lines in laser-induced breakdown spectroscopy measurements. <i>Spectrochim. Acta B</i> 60 (2005) 1573–1579.</li>
+<li>Fritsch F. N., Carlson R. E. Monotone piecewise cubic interpolation. <i>SIAM J. Numer. Anal.</i> 17 (1980) 238–246.</li>
+<li>Griem H. R. <i>Spectral Line Broadening by Plasmas</i>. Academic Press, 1974.</li>
+<li>Konjević N. Plasma broadening and shifting of non-hydrogenic spectral lines: present status and applications. <i>Phys. Rep.</i> 316 (1999) 339–401.</li>
+<li>Kramida A., Ralchenko Yu., Reader J., NIST ASD Team. <i>NIST Atomic Spectra Database</i>. National Institute of Standards and Technology.</li>
+<li>Noël C., Neoričić L., Alvarez-Llamas C., Cugerone A., Fabre C., Duponchel L., Motto-Ros V. Automated line identification for atomic spectroscopy (ALIAS): Application to LIBS imaging data processing. <i>Spectrochim. Acta B</i> 231 (2025) 107255.</li>
+<li>Savitzky A., Golay M. J. E. Smoothing and differentiation of data by simplified least squares procedures. <i>Anal. Chem.</i> 36 (1964) 1627–1639.</li>
+<li>Tognoni E. et al. Calibration-free laser-induced breakdown spectroscopy: state of the art. <i>Spectrochim. Acta B</i> 65 (2010) 1–14.</li>
+</ol>
+</body>
+</html>

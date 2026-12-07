@@ -1,0 +1,16 @@
+# Linhas de Cu I (comprimento de onda no ar, nm). Valores do NIST ASD arredondados,
+# reunidos para testes offline do pacote. NÃO usar para quantificação: para CF-LIBS,
+# baixar a tabela completa do NIST ASD (Kramida et al., NIST Atomic Spectra Database).
+wavelength_nm,especie,Aki,gk,Ek_eV,Ei_eV
+282.437,Cu I,7.8e6,4,5.777,1.389
+296.117,Cu I,3.76e6,6,5.575,1.389
+324.754,Cu I,1.395e8,4,3.817,0.000
+327.396,Cu I,1.376e8,2,3.786,0.000
+406.264,Cu I,2.1e7,6,6.868,3.817
+427.511,Cu I,3.45e7,8,7.737,4.838
+465.112,Cu I,3.8e7,8,7.737,5.072
+510.554,Cu I,2.0e6,4,3.817,1.389
+515.324,Cu I,6.0e7,4,6.191,3.786
+521.820,Cu I,7.5e7,6,6.192,3.817
+570.024,Cu I,2.4e5,4,3.817,1.642
+578.213,Cu I,1.65e6,2,3.786,1.642
