@@ -88,3 +88,24 @@ def test_banco_regras():
     b5 = database.adicionar_desconhecidos(banco, picos)
     assert b5.set_index("Wavelength_Exp").loc[400.0, "Elemento"] == "Desconhecido"
     assert len(b5) == 3
+
+
+def test_s_largura_celula_39():
+    # |0,05-0,05|/0,05 = 0 e |0,10-0,05|/0,10 = 0,5 -> S_W = 1 - 0,25
+    assert kdet._s_largura([0.05, 0.05], [0.05, 0.10]) == pytest.approx(0.75)
+    assert kdet._s_largura([0.0], [0.05]) == 0.0
+
+
+def test_pesos_padrao_somam_um():
+    assert sum(kdet.PESOS_PADRAO.values()) == pytest.approx(1.0)
+    assert kdet.PESOS_PADRAO["S_W"] == pytest.approx(0.10)
+
+
+def test_marca_linha_autoabsorvida():
+    corr = pd.DataFrame({
+        "Experimental_nm": [324.75, 327.40, 521.8],
+        "Intensidade_Exp": [100.0, 90.0, 45.0],   # 324 deveria ser 2x a 327
+        "Intensidade_Sim": [1.0, 0.5, 0.25],
+    })
+    r = matching.ajustar_escala_por_razao(corr, 0.2)
+    assert r["suspeitas_autoabsorcao"] == [324.75]

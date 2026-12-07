@@ -38,19 +38,19 @@ li { margin: 1.5pt 0; }
 <h1>cflibs: como funciona</h1>
 <div class="sub">Pipeline DP-LIBS / CF-LIBS em Python, Fase A (consolidação em pacote)<br>
 Embrapa Instrumentação, Laboratório de Óptica (São Carlos-SP) · Autor: Ayrton (ICMC/USP) · Supervisor: Dr. Paulino Ribeiro Villas Boas<br>
-Versão do pacote 0.1.0 · 7 de dezembro de 2026 · branch <span class="mono">claude/project-thread-k4sjsj</span> do repositório <span class="mono">CF_LIBS</span></div>
+Versão do pacote 0.1.1 · 7 de dezembro de 2026 (revisão com as decisões do k<sub>det</sub>) · branch <span class="mono">claude/project-thread-k4sjsj</span> do repositório <span class="mono">CF_LIBS</span></div>
 </div>
 
 <h2>1. Resumo</h2>
-<p>O código do notebook <span class="mono">CF-LIBS_pipeline_limpo.ipynb</span> foi transformado no pacote Python <span class="mono">cflibs</span>, com um módulo por etapa, funções documentadas (docstrings estilo NumPy), um pipeline único, uma linha de comando e 22 testes automáticos. As ferramentas e a sequência de ideias do notebook foram mantidas: rarfile, PCHIP, top-hat, wavelet sym8, Savitzky-Golay, segunda derivada, Lorentzianas, simLIBS, correlação a ±0,2 nm, ajuste de escala por razão de linhas, k<sub>det</sub> e banco cumulativo, todos com gráficos Plotly. As chamadas a <span class="mono">input()</span> foram retiradas da lógica: ambiguidades e conflitos agora são resolvidos por regras automáticas e devolvidos numa tabela para o operador revisar.</p>
-<p>O pipeline foi executado de ponta a ponta com os 13 espectros de <span class="mono">Cobre_amostra.rar</span>. Ele detectou 229 picos e encontrou as linhas de Cu I em 324,75, 327,40, 515,32 e 521,82 nm. O k<sub>det</sub> do projeto ficou em 0,77 ("presença provável") e o k<sub>det</sub> do ALIAS em 0,79, acima do limiar de 0,5 (Cu presente). A seção 7 mostra os resultados; as seções 8 a 10 listam as decisões pendentes e as sugestões para concluir o projeto.</p>
+<p>O código do notebook <span class="mono">CF-LIBS_pipeline_limpo.ipynb</span> foi transformado no pacote Python <span class="mono">cflibs</span>, com um módulo por etapa, funções documentadas (docstrings estilo NumPy), um pipeline único, uma linha de comando e 25 testes automáticos. As ferramentas e a sequência de ideias do notebook foram mantidas: rarfile, PCHIP, top-hat, wavelet sym8, Savitzky-Golay, segunda derivada, Lorentzianas, simLIBS, correlação a ±0,2 nm, ajuste de escala por razão de linhas, k<sub>det</sub> e banco cumulativo, todos com gráficos Plotly. As chamadas a <span class="mono">input()</span> foram retiradas da lógica: ambiguidades e conflitos agora são resolvidos por regras automáticas e devolvidos numa tabela para o operador revisar.</p>
+<p>O pipeline foi executado de ponta a ponta com os 13 espectros de <span class="mono">Cobre_amostra.rar</span>. Ele detectou 229 picos e encontrou as linhas de Cu I em 324,75, 327,40, 515,32 e 521,82 nm. Pelo critério oficial, o k<sub>det</sub> do ALIAS, o Cu está presente (0,79, acima do limiar de 0,5). O k<sub>det</sub> do projeto, usado como diagnóstico, ficou em 0,77 ("presença provável"). A seção 7 mostra os resultados, a seção 8 registra as decisões tomadas em 07/12/2026 e as seções 9 e 10 trazem limitações e sugestões.</p>
 
 <h2>2. O que mudou no repositório</h2>
 <table>
 <tr><th>Antes (abr/2026)</th><th>Agora</th></tr>
 <tr><td><span class="mono">Testes.ipynb</span>, <span class="mono">Untitled1.ipynb</span> e <span class="mono">Testes_02.ipynb</span> (vazio) na raiz; README só com o título.</td>
 <td><span class="mono">notebooks/arquivo/</span> guarda os notebooks antigos (histórico de ideias, inclusive a consulta ao NIST via astroquery). <span class="mono">notebooks/CF-LIBS_pipeline_limpo.ipynb</span> é a referência. <span class="mono">notebooks/exemplo_cflibs.ipynb</span> refaz o fluxo com o pacote. O arquivo vazio foi removido.</td></tr>
-<tr><td>Sem pacote, sem testes.</td><td><span class="mono">cflibs/</span> (9 módulos), <span class="mono">tests/</span> (22 testes), <span class="mono">pyproject.toml</span> (instalável com <span class="mono">pip</span>, comando <span class="mono">cflibs</span>), <span class="mono">.gitignore</span> (dados brutos e CSVs fora do Git).</td></tr>
+<tr><td>Sem pacote, sem testes.</td><td><span class="mono">cflibs/</span> (9 módulos), <span class="mono">tests/</span> (25 testes), <span class="mono">pyproject.toml</span> (instalável com <span class="mono">pip</span>, comando <span class="mono">cflibs</span>), <span class="mono">.gitignore</span> (dados brutos e CSVs fora do Git).</td></tr>
 </table>
 <div class="alerta"><b>Dados.</b> O repositório é público, então <span class="mono">Cobre_amostra.rar</span> <b>não</b> foi enviado ao GitHub. Ele está nos arquivos do projeto, em <span class="mono">dados/Cobre_amostra.rar</span>, e o teste com dados reais roda automaticamente quando o arquivo está disponível. O <span class="mono">Testes_3.ipynb</span> (94 MB) também ficou de fora, porque passa do limite recomendado do GitHub.</div>
 
@@ -141,22 +141,23 @@ pytest</pre>
 
 <h3>5.5 Correlação, ambiguidades e escala (matching)</h3>
 <p>Todo par com |λ<sub>sim</sub> − λ<sub>exp</sub>| ≤ 0,2 nm vira candidato. Se uma linha simulada tem um único candidato, ele é aceito ("unico"). Se tem vários, a regra automática escolhe o mais próximo ("automatico") e a linha aparece em <span class="mono">ambiguos_El.csv</span>, com os candidatos numerados como no mini-gráfico do notebook (<span class="mono">plots.figura_inspecao</span>, ±0,5 nm). As escolhas do operador ("operador") têm prioridade.</p>
-<p><b>Escala por razão de linhas.</b> Os pares de linhas são percorridos do mais intenso para o menos intenso. O primeiro par cuja razão experimental concorda com a simulada, |(I<sub>1</sub>/I<sub>2</sub>)<sub>exp</sub> / (I<sub>1</sub>/I<sub>2</sub>)<sub>sim</sub> − 1| &lt; 0,2, é tomado como opticamente fino e define o fator de escala (média de I<sub>exp</sub>/I<sub>sim</sub> das duas linhas). A ideia é pular linhas ressonantes autoabsorvidas, como Cu 324,75 nm. Sem par válido, usa-se o pico mais intenso, como no notebook.</p>
+<p><b>Escala por razão de linhas.</b> Os pares de linhas são percorridos do mais intenso para o menos intenso. O primeiro par cuja razão experimental concorda com a simulada, |(I<sub>1</sub>/I<sub>2</sub>)<sub>exp</sub> / (I<sub>1</sub>/I<sub>2</sub>)<sub>sim</sub> − 1| &lt; 0,2, é tomado como opticamente fino e define o fator de escala (média de I<sub>exp</sub>/I<sub>sim</sub> das duas linhas). A ideia é pular linhas ressonantes autoabsorvidas, como Cu 324,75 nm. Sem par válido, usa-se o pico mais intenso, como no notebook. Nos pares rejeitados, quando a linha teoricamente mais forte aparece fraca demais (razão abaixo de 1 − 0,2), ela é marcada como <b>suspeita de autoabsorção</b> (coluna <span class="mono">Suspeita_Autoabsorcao</span> em <span class="mono">correlacao_picos</span>), para tratamento posterior com o SAC.</p>
 
 <h3>5.6 Certeza de identificação (kdet)</h3>
-<p><b>k<sub>det</sub> do projeto</b> (notebook + Dossiê §4): média ponderada de</p>
+<p><b>Critério oficial:</b> o k<sub>det</sub> do ALIAS (abaixo) decide se o elemento está presente. <b>k<sub>det</sub> do projeto</b> (notebook + Dossiê §4), usado como diagnóstico complementar: média ponderada de</p>
 <table>
 <tr><th>Sub-índice</th><th>Definição</th><th>Peso</th></tr>
-<tr><td>S<sub>λ</sub></td><td>1 − (erro médio de posição) / 0,2 nm</td><td>0,15</td></tr>
-<tr><td>S<sub>I</sub></td><td>Pearson(I<sub>sim</sub>, I<sub>exp</sub>), truncado em 0</td><td>0,15</td></tr>
-<tr><td>S<sub>A</sub></td><td>Pearson das áreas Lorentzianas, truncado em 0</td><td>0,15</td></tr>
-<tr><td>S<sub>H</sub></td><td>1 − desvio médio de ranking / n, empate se diferença &lt; 15 %</td><td>0,20</td></tr>
-<tr><td>S<sub>C</sub></td><td>fração das linhas críticas (≥ 80 % do máximo teórico) encontradas</td><td>0,15</td></tr>
-<tr><td>S<sub>D</sub></td><td>linhas correlacionadas / linhas teóricas na janela</td><td>0,20</td></tr>
-<tr><td>S<sub>W</sub></td><td>conformidade de largura (nova, ver 8)</td><td>0 (só informativo)</td></tr>
+<tr><td>S<sub>λ</sub></td><td>1 − (erro médio de posição) / 0,2 nm</td><td>0,135</td></tr>
+<tr><td>S<sub>I</sub></td><td>Pearson(I<sub>sim</sub>, I<sub>exp</sub>), truncado em 0</td><td>0,135</td></tr>
+<tr><td>S<sub>A</sub></td><td>Pearson das áreas Lorentzianas, truncado em 0</td><td>0,135</td></tr>
+<tr><td>S<sub>H</sub></td><td>1 − desvio médio de ranking / n, empate se diferença &lt; 15 %</td><td>0,18</td></tr>
+<tr><td>S<sub>C</sub></td><td>fração das linhas críticas (≥ 70 % do máximo teórico) encontradas</td><td>0,135</td></tr>
+<tr><td>S<sub>D</sub></td><td>linhas correlacionadas / linhas teóricas na janela</td><td>0,18</td></tr>
+<tr><td>S<sub>W</sub></td><td>1 − média(|FWHM<sub>sim</sub> − FWHM<sub>exp</sub>| / max(FWHM<sub>sim</sub>, FWHM<sub>exp</sub>)), versão da célula 39 do Testes_3</td><td>0,10</td></tr>
 </table>
+<p class="small">Os pesos do notebook (0,15/0,15/0,15/0,20/0,15/0,20) foram multiplicados por 0,9 para abrir espaço ao S<sub>W</sub>; os pesos antigos continuam disponíveis em <span class="mono">kdet.PESOS_NOTEBOOK</span>.</p>
 <p>Faixas de status: &gt; 0,85 alta confirmação; &gt; 0,65 presença provável; &gt; 0,40 indícios fracos; abaixo disso, não detectado.</p>
-<p><b>k<sub>det</sub> do ALIAS</b> (Noël et al., 2025, eqs. 3 a 6), implementado para comparação, com ε<sub>i</sub> a emissividade teórica e N o número de linhas detectadas:</p>
+<p><b>k<sub>det</sub> do ALIAS</b> (Noël et al., 2025, eqs. 3 a 6), critério oficial de presença, com ε<sub>i</sub> a emissividade teórica e N o número de linhas detectadas:</p>
 <div class="eq">k<sub>sim</sub> = Σε<sub>i</sub>I<sub>i</sub> / (‖ε‖·‖I‖),&nbsp;&nbsp; k<sub>rate</sub> = Σt<sub>i</sub>ε<sub>i</sub> / Σε<sub>i</sub>,&nbsp;&nbsp; k<sub>shift</sub> = 1 − |λ<sub>th</sub> − λ<sub>exp</sub>|/Δλ (média ponderada por ε)</div>
 <div class="eq">k<sub>det</sub> = k<sub>rate</sub> · [ k<sub>shift</sub>/N + (N − 1)/N · k<sub>sim</sub> ],&nbsp;&nbsp;&nbsp; presente se k<sub>det</sub> &gt; C<sub>th</sub> = 0,5</div>
 
@@ -164,7 +165,7 @@ pytest</pre>
 <p>Mesmas regras do notebook (Dossiê §3.3): pico novo entra; conflito só com o mesmo elemento ou com "Desconhecido" atualiza em silêncio; conflito com outro elemento segue a decisão do operador (substituir, manter ou ambos). Sem decisão, o registro existente é mantido e o conflito volta como "pendente" para a interface perguntar. No fim, os picos sem registro entram como "Desconhecido".</p>
 
 <h2 class="pb">6. Testes automáticos</h2>
-<p>22 testes (<span class="mono">pytest</span>, ~8 s) cobrem leitura e metadados de .esf, médias, ausência de máximos falsos no PCHIP, remoção de fundo, preservação de altura, detecção das 5 linhas de um espectro sintético de Cu, FWHM, área Lorentziana (erro &lt; 10 %), agrupamento de ombros, filtro de largura com intensidade soberana, correlação e escolhas do operador, escala que pula o par autoabsorvido, fórmulas do ALIAS, k<sub>det</sub> = 1 num caso perfeito, regras do banco, o pipeline e a CLI. O teste <span class="mono">test_dados_reais_cobre</span> roda o pipeline nos 13 espectros reais e exige encontrar 324,75 e 327,40 nm com k<sub>det</sub> do ALIAS &gt; 0,5. Todos passam.</p>
+<p>25 testes (<span class="mono">pytest</span>, ~8 s) cobrem leitura e metadados de .esf, médias, ausência de máximos falsos no PCHIP, remoção de fundo, preservação de altura, detecção das 5 linhas de um espectro sintético de Cu, FWHM, área Lorentziana (erro &lt; 10 %), agrupamento de ombros, filtro de largura com intensidade soberana, correlação e escolhas do operador, escala que pula o par autoabsorvido, fórmulas do ALIAS, k<sub>det</sub> = 1 num caso perfeito, S<sub>W</sub> da célula 39, pesos somando 1, marcação de autoabsorção, regras do banco, o pipeline e a CLI. O teste <span class="mono">test_dados_reais_cobre</span> roda o pipeline nos 13 espectros reais e exige encontrar 324,75 e 327,40 nm com k<sub>det</sub> do ALIAS &gt; 0,5. Todos passam.</p>
 
 <h2>7. Resultado com o cobre</h2>
 <figure><img src="fig_espectro.png"><figcaption><b>Figura 1.</b> Espectro médio com os picos do banco. Em vermelho, as 4 linhas de Cu I identificadas com a tabela offline; em azul, os 223 picos ainda "Desconhecido". Os rótulos com "?" são hipóteses a confirmar com o simLIBS.</figcaption></figure>
@@ -178,30 +179,31 @@ pytest</pre>
 </table>
 <table>
 <tr><th>S<sub>λ</sub></th><th>S<sub>I</sub></th><th>S<sub>A</sub></th><th>S<sub>H</sub></th><th>S<sub>C</sub></th><th>S<sub>D</sub></th><th>S<sub>W</sub></th><th>k<sub>det</sub> projeto</th><th>k<sub>sim</sub></th><th>k<sub>rate</sub></th><th>k<sub>shift</sub></th><th>k<sub>det</sub> ALIAS</th></tr>
-<tr><td>0,82</td><td>0,47</td><td>0,52</td><td>0,75</td><td>1,00</td><td>1,00</td><td>0,79</td><td><b>0,77</b></td><td>0,78</td><td>1,00</td><td>0,85</td><td><b>0,79</b></td></tr>
+<tr><td>0,82</td><td>0,47</td><td>0,52</td><td>0,75</td><td>1,00</td><td>1,00</td><td>0,81</td><td><b>0,77</b></td><td>0,78</td><td>1,00</td><td>0,85</td><td><b>0,79</b></td></tr>
 </table>
 <figure><img src="fig_correlacao.png"><figcaption><b>Figura 3.</b> Linhas de Cu I simuladas, reescaladas pelo pico mais intenso, sobre o espectro experimental.</figcaption></figure>
 <h3>O que o teste mostra</h3>
 <ul>
 <li><b>Deslocamento sistemático de +0,03 a +0,045 nm</b> entre o espectro e as posições do NIST (no ar). É pequeno diante da tolerância de 0,2 nm, mas cresce com λ, o que sugere uma calibração de comprimento de onda a revisar. Não é efeito vácuo-ar: essa conversão daria ~+0,09 nm em 325 nm.</li>
 <li><b>Autoabsorção forte.</b> Em LTE a 1 eV, 324,75 nm deveria ser ~40 vezes mais intensa que 515,32 nm; no espectro, a razão é só 1,3. Pelo mesmo motivo, Cu I 510,55 e 578,21 nm (linhas que terminam no nível metaestável) aparecem fortes no espectro (~95 000 e ~100 000), mas ficam abaixo de 2,5 % na simulação e por isso caem como "Desconhecido". Isso é esperado num metal puro e mostra por que a Fase C (SAC) é essencial antes de quantificar.</li>
-<li><b>Nenhum par opticamente fino</b> foi encontrado com tolerância de 20 %. Por isso a escala usou o pico mais intenso, justamente o autoabsorvido. Além da autoabsorção, a eficiência espectral do sistema (ICCD + echelle) muda as razões entre linhas distantes: 515/521 nm sai 1,6 no experimento e 0,54 na teoria.</li>
+<li><b>Nenhum par opticamente fino</b> foi encontrado com tolerância de 20 %. Por isso a escala usou o pico mais intenso, justamente o autoabsorvido. As linhas 324,78, 327,42 e 521,87 nm foram marcadas como suspeitas de autoabsorção; a de 521,87 nm provavelmente reflete a resposta espectral, não autoabsorção. Além da autoabsorção, a eficiência espectral do sistema (ICCD + echelle) muda as razões entre linhas distantes: 515/521 nm sai 1,6 no experimento e 0,54 na teoria.</li>
 <li><b>Outros elementos.</b> Picos fortes não atribuídos em 393,4, 396,9 e 422,7 nm (Ca?), 394,4 nm (Al?), 589,0 e 589,6 nm (Na?) e 744,2 e 746,9 nm (N do ar?). Precisam ser testados com o simLIBS (Ca, Al, Na, N, Fe, Zn).</li>
 </ul>
 
-<h2 class="pb">8. Diferenças código × Dossiê: como ficaram</h2>
-<p>Regra do projeto: em divergência vale o Dossiê, salvo decisão contrária. Como o Ayrton estava ausente, as decisões abaixo foram tomadas com essa regra e ficam como parâmetros, fáceis de inverter. As marcadas "pendente" precisam de confirmação.</p>
+<h2 class="pb">8. Decisões sobre as diferenças código × Dossiê</h2>
+<p>Decisões tomadas por Ayrton em 07/12/2026, depois de conferir o histórico do <span class="mono">Testes_3.ipynb</span>. As versões do S<sub>W</sub> com penalidade logística e fator 1,20, do filtro de FWHM pela mediana e a unidade do <i>delay</i> não estão em nenhuma célula do Testes_3 nem nos notebooks antigos; devem ter existido só na conversa do Gemini.</p>
 <table>
-<tr><th>Ponto</th><th>Notebook</th><th>Dossiê</th><th>No pacote</th></tr>
+<tr><th>Ponto</th><th>Notebook / Testes_3</th><th>Dossiê</th><th>Decisão (pacote 0.1.1)</th></tr>
+<tr><td>Critério de presença</td><td>k<sub>det</sub> próprio, faixas de status</td><td>ALIAS como base</td><td><b>k<sub>det</sub> do ALIAS &gt; 0,5 é o critério oficial</b>; o do projeto fica como diagnóstico</td></tr>
+<tr><td>Sub-índice de largura S<sub>W</sub></td><td>célula 39: 1 − média do erro relativo de FWHM, peso 0,10; depois trocado por S<sub>A</sub></td><td>logística assimétrica, fator 1,20 (fórmula perdida)</td><td>versão da célula 39 com peso 0,10; demais pesos × 0,9</td></tr>
+<tr><td>Linhas críticas (S<sub>C</sub>)</td><td>60 % (célula 40) e 70 % (células 41 a 43)</td><td>80 %</td><td>70 %, o valor que rodou</td></tr>
+<tr><td>Tolerância da razão de pares</td><td>0,2 (o "70 %" do comentário foi parar no fator de escala); na célula 37 escolheu N 746,91/744,33 nm</td><td>"tolerância de 70 %"</td><td>0,2, com marcação das linhas suspeitas de autoabsorção</td></tr>
+<tr><td>Filtro dinâmico de FWHM</td><td>ausente</td><td>mediana dos 20 % mais intensos + soberania &gt; 5 %</td><td>mantido com faixa [0,3; 3] × mediana</td></tr>
+<tr><td>Unidade do <i>delay time</i></td><td>—</td><td>—</td><td>lido como ps (0,3 µs), <b>a confirmar</b> no software do ARYELLE ou com o laboratório</td></tr>
 <tr><td>Polimento Savitzky-Golay</td><td>janela 31, ordem 3</td><td>janela 5 a 7, ordem 4</td><td>7/4 (Dossiê); 31/3 por parâmetro</td></tr>
 <tr><td>Reta local no ajuste Lorentziano</td><td>ausente</td><td>"intercepto linear local"</td><td>incluída (<span class="mono">fundo_linear=True</span>)</td></tr>
-<tr><td>Filtro dinâmico de FWHM</td><td>ausente</td><td>mediana dos 20 % mais intensos + soberania &gt; 5 %</td><td>implementado; faixa [0,3; 3]× escolhida aqui (<b>pendente</b>)</td></tr>
 <tr><td>Coluna SNR em picos.csv</td><td>ausente</td><td>prevista</td><td>incluída</td></tr>
-<tr><td>Linhas críticas (S<sub>C</sub>)</td><td>≥ 70 % do máximo</td><td>≥ 80 %</td><td>80 % (Dossiê)</td></tr>
-<tr><td>Sub-índice de largura S<sub>W</sub></td><td>ausente (havia S<sub>A</sub>)</td><td>logística assimétrica, fator 1,20</td><td>implementado com peso 0. A fórmula exata se perdeu com a conversa do Gemini; a versão do pacote é uma interpretação (<b>pendente</b>: fórmula e peso)</td></tr>
-<tr><td>Tolerância da razão de pares</td><td>0,2 (o 0,7 foi parar na variável do fator de escala)</td><td>"tolerância de 70 %"</td><td>0,2 (<b>pendente</b>). Com 70 %, o par 324,75/327,40, que é autoabsorvido, seria aceito; o objetivo do diagnóstico se perde</td></tr>
 <tr><td>Janela do mini-gráfico de ambiguidade</td><td>±0,4 nm</td><td>±0,5 nm</td><td>±0,5 nm</td></tr>
-<tr><td>k<sub>det</sub></td><td>6 sub-índices, pesos próprios</td><td>sub-índices; ALIAS como base</td><td>os dois calculados lado a lado (<b>pendente</b>: qual fica no v1.0)</td></tr>
 </table>
 <p class="small">Correções que não dependem do Dossiê: FWHM = 0 quando o máximo da derivada não coincidia com o máximo do sinal; <span class="mono">groupby(axis=1)</span> incompatível com pandas 3; modo wavelet <span class="mono">"per"</span> renomeado para <span class="mono">"periodization"</span>; leitura do cabeçalho por marcador em vez de <span class="mono">skiprows=40</span>.</p>
 

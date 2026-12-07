@@ -42,7 +42,7 @@ O passo a passo, etapa por etapa, está em `notebooks/exemplo_cflibs.ipynb`.
 | `cflibs/peaks.py` | 2ª derivada, FWHM, filtro de largura, Lorentz | `picos.csv` |
 | `cflibs/simulation.py` | simLIBS ou simulação offline por linhas | `simulado_<El>.csv`, `picos_simulados_<El>.csv` |
 | `cflibs/matching.py` | correlação ±0,2 nm, ambiguidades, escala | `correlacao_picos_<El>.csv`, `ambiguos_<El>.csv` |
-| `cflibs/kdet.py` | k_det do projeto (6+1 sub-índices) e do ALIAS | `resumo_kdet.csv` |
+| `cflibs/kdet.py` | k_det do ALIAS (critério oficial, > 0,5) e do projeto (diagnóstico, 7 sub-índices) | `resumo_kdet.csv` |
 | `cflibs/database.py` | banco cumulativo | `banco_picos_identificados.csv` |
 | `cflibs/plots.py` | gráficos Plotly do notebook | `.html` |
 | `cflibs/pipeline.py`, `cflibs/cli.py` | pipeline único e linha de comando | |

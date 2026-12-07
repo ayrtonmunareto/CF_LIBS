@@ -2,22 +2,25 @@
 
 Duas versões convivem aqui:
 
-* :func:`kdet_projeto` – o k_det do notebook (célula ``calcular_certeza_material``),
-  com seis sub-índices (S_λ, S_I, S_A, S_H, S_C, S_D) e, opcionalmente, o
-  sub-índice de largura S_W descrito no Dossiê (§4).
-* :func:`kdet_alias` – a definição original do ALIAS (Noël et al., 2025,
-  Spectrochim. Acta B 231, 107255, eqs. 3 a 6) com k_sim, k_rate, k_shift e
-  limiar de decisão C_th = 0,5.
-
-Comparar as duas no mesmo espectro ajuda a decidir qual fica no v1.0.
+* :func:`kdet_alias` – **critério oficial de presença** (decisão de 07/12/2026):
+  a definição original do ALIAS (Noël et al., 2025, Spectrochim. Acta B 231,
+  107255, eqs. 3 a 6) com k_sim, k_rate, k_shift e limiar C_th = 0,5.
+* :func:`kdet_projeto` – **diagnóstico complementar**: o k_det do notebook
+  (célula ``calcular_certeza_material``) com sete sub-índices (S_λ, S_I, S_A,
+  S_H, S_C, S_D, S_W).
 """
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
 
-__all__ = ["kdet_projeto", "kdet_alias", "classificar"]
+__all__ = ["kdet_projeto", "kdet_alias", "classificar", "PESOS_PADRAO", "PESOS_NOTEBOOK"]
 
+#: Pesos do notebook (0,15/0,15/0,15/0,20/0,15/0,20) multiplicados por 0,9
+#: para abrir espaço ao S_W com 0,10 (decisão de 07/12/2026). Soma = 1.
+PESOS_PADRAO = {"S_lambda": 0.135, "S_I": 0.135, "S_A": 0.135, "S_H": 0.18,
+                "S_C": 0.135, "S_D": 0.18, "S_W": 0.10}
+#: Pesos do notebook limpo, sem S_W, para reproduzir resultados antigos.
 PESOS_NOTEBOOK = {"S_lambda": 0.15, "S_I": 0.15, "S_A": 0.15, "S_H": 0.20,
                   "S_C": 0.15, "S_D": 0.20, "S_W": 0.0}
 
@@ -51,28 +54,21 @@ def _pearson_pos(a: pd.Series, b: pd.Series) -> float:
     return 0.0 if pd.isna(r) else max(0.0, float(r))
 
 
-def _s_largura(fwhm_exp, fwhm_ref, pesos, compensacao=1.2, inclinacao=10.0) -> float:
-    """Conformidade de largura (interpretação do Dossiê §4, fórmula não registrada).
+def _s_largura(fwhm_exp, fwhm_ref) -> float:
+    """Similaridade de largura S_W (Testes_3.ipynb, célula 39).
 
-    Para cada linha, ``r = FWHM_exp / FWHM_ref``. Linhas mais estreitas que
-    ``FWHM_ref/compensacao`` recebem penalidade logística
-    ``1/(1+exp(−inclinacao·(r·compensacao − 1)))``·2 (fisicamente impossível
-    ser mais estreita que o instrumento); linhas mais largas que
-    ``compensacao·FWHM_ref`` decaem como ``exp(−(r/compensacao − 1))``
-    (Stark/autoabsorção toleradas). Média ponderada pela intensidade.
+    ``S_W = max(0, 1 − média(|FWHM_ref − FWHM_exp| / max(FWHM_ref, FWHM_exp)))``.
+    Pares com largura ausente ou nula são ignorados.
+
+    A versão do Dossiê (§4), com penalidade logística assimétrica e fator 1,20,
+    não foi recuperada; esta é a última versão registrada em código.
     """
-    fe, fr, w = (np.asarray(v, float) for v in (fwhm_exp, fwhm_ref, pesos))
+    fe, fr = (np.asarray(v, float) for v in (fwhm_exp, fwhm_ref))
     ok = (fe > 0) & (fr > 0) & np.isfinite(fe) & np.isfinite(fr)
     if not ok.any():
         return 0.0
-    r = fe[ok] / fr[ok]
-    s = np.ones_like(r)
-    estreito = r * compensacao < 1
-    s[estreito] = 2 / (1 + np.exp(-inclinacao * (r[estreito] * compensacao - 1)))
-    largo = r > compensacao
-    s[largo] = np.exp(-(r[largo] / compensacao - 1))
-    ww = np.clip(w[ok], 0, None)
-    return float(np.average(s, weights=ww)) if ww.sum() > 0 else float(s.mean())
+    erro = np.abs(fr[ok] - fe[ok]) / np.maximum(fr[ok], fe[ok])
+    return float(max(0.0, 1 - erro.mean()))
 
 
 def kdet_projeto(
@@ -81,7 +77,7 @@ def kdet_projeto(
     picos_exp: pd.DataFrame,
     tolerancia: float = 0.2,
     limiar_empate: float = 0.15,
-    limiar_critico: float = 0.80,
+    limiar_critico: float = 0.70,
     pesos: dict | None = None,
     fwhm_instrumental: float | None = None,
 ) -> dict:
@@ -94,10 +90,10 @@ def kdet_projeto(
     * ``S_A`` = Pearson(área_sim, área_exp) das Lorentzianas, truncado em 0;
     * ``S_H`` = 1 − desvio médio de ranking / n, com empates a 15 %;
     * ``S_C`` = fração das linhas críticas (≥ ``limiar_critico`` do máximo
-      teórico) encontradas. Dossiê: 80 %; notebook: 70 %;
+      teórico) encontradas. 70 %, valor que rodou no notebook (o Dossiê
+      fala em 80 %); decisão de 07/12/2026;
     * ``S_D`` = linhas correlacionadas / linhas teóricas na janela;
-    * ``S_W`` = conformidade de largura (peso 0 por padrão; ver
-      :func:`_s_largura`).
+    * ``S_W`` = similaridade de largura (ver :func:`_s_largura`), peso 0,10.
 
     Parameters
     ----------
@@ -109,7 +105,7 @@ def kdet_projeto(
     picos_exp : pandas.DataFrame
         ``picos.csv`` (``Wavelength``, ``FWHM_nm``, ``Area_Lorentziana``).
     pesos : dict, optional
-        Pesos de cada sub-índice; padrão :data:`PESOS_NOTEBOOK`.
+        Pesos de cada sub-índice; padrão :data:`PESOS_PADRAO`.
     fwhm_instrumental : float, optional
         Largura instrumental (nm) usada como piso da referência de S_W.
 
@@ -118,7 +114,7 @@ def kdet_projeto(
     dict
         Sub-índices, ``k_det``, ``status`` e contagens.
     """
-    pesos = {**PESOS_NOTEBOOK, **(pesos or {})}
+    pesos = {**PESOS_PADRAO, **(pesos or {})}
     lmin, lmax = picos_exp["Wavelength"].min(), picos_exp["Wavelength"].max()
     vis = picos_sim[(picos_sim["wavelength"] >= lmin) & (picos_sim["wavelength"] <= lmax)]
     n_vis, n = len(vis), len(correlacao)
@@ -152,10 +148,11 @@ def kdet_projeto(
     s["S_A"] = _pearson_pos(a_sim, a_exp) if n > 1 else 0.0
 
     f_sim = _col(sim_cols, c["Simulado_nm"], "FWHM")
-    f_exp = _col(exp_cols, c["Experimental_nm"], "FWHM_Fit")
+    # Como na célula 39: as duas larguras medidas do mesmo jeito (peak_widths).
+    f_exp = _col(exp_cols, c["Experimental_nm"], "FWHM_nm")
     if fwhm_instrumental:
         f_sim = np.maximum(np.nan_to_num(f_sim), fwhm_instrumental)
-    s["S_W"] = _s_largura(f_exp, f_sim, c["Intensidade_Exp"]) if n else 0.0
+    s["S_W"] = _s_largura(f_exp, f_sim) if n else 0.0
 
     total = sum(pesos.values())
     k = sum(pesos[nome] * s[nome] for nome in pesos) / (total if total else 1)

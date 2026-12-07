@@ -25,8 +25,9 @@ def _cmd_analisar(a) -> int:
                        filtrar_fwhm=not a.sem_filtro_fwhm, fundo_linear=not a.sem_fundo_linear)
     r = analisar(a.entrada, a.elementos, saida=a.saida, cfg=cfg, banco_existente=a.banco)
     print(f"{len(r['picos'])} picos experimentais. Resultados em {a.saida}/")
-    cols = ["Elemento", "n_correlacionadas", "n_teoricas_na_janela", "k_det", "status",
-            "k_det_alias", "presente"]
+    print("Critério de presença: k_det do ALIAS > 0,5 (k_det do projeto é diagnóstico).")
+    cols = ["Elemento", "presente", "k_det_alias", "n_correlacionadas",
+            "n_teoricas_na_janela", "k_det", "status_projeto"]
     with pd.option_context("display.width", 200):
         print(r["resumo"][cols].to_string(index=False))
     for el, d in r["por_elemento"].items():
@@ -34,6 +35,10 @@ def _cmd_analisar(a) -> int:
         if n_amb:
             print(f"  {el}: {n_amb} linha(s) ambígua(s) resolvida(s) automaticamente; "
                   f"ver ambiguos_{el}.csv")
+        sus = d["escala"]["suspeitas_autoabsorcao"]
+        if sus:
+            print(f"  {el}: linhas suspeitas de autoabsorção: "
+                  + ", ".join(f"{w:.2f}" for w in sus) + " nm")
         if not d["conflitos"].empty:
             print(f"  {el}: {len(d['conflitos'])} conflito(s) com outros elementos no banco")
     if a.html:
