@@ -52,7 +52,7 @@ class Configuracao:
     tolerancia_razao : float
         Desvio aceito no ajuste de escala por razão de linhas (0,2).
     limiar_critico : float
-        Linhas críticas para S_C (Dossiê: 0,8).
+        Linhas críticas para S_C (0,7; o Dossiê fala em 0,8).
     """
 
     tolerancia: float = 0.2
@@ -68,7 +68,7 @@ class Configuracao:
     criterio_ambiguidade: str = "mais_proximo"
     escolhas: dict = field(default_factory=dict)
     tolerancia_razao: float = 0.2
-    limiar_critico: float = 0.8
+    limiar_critico: float = 0.7
     decisoes_banco: dict = field(default_factory=dict)
 
 
@@ -110,7 +110,8 @@ def analisar(
     -------
     dict
         ``medias``, ``configuracoes``, ``filtrado``, ``picos``, ``banco``,
-        ``resumo`` (k_det por elemento) e ``por_elemento`` (simulado, picos
+        ``resumo`` (por elemento: ``presente`` e ``k_det_alias`` são o
+        critério oficial; ``k_det`` e ``status_projeto``, diagnóstico) e ``por_elemento`` (simulado, picos
         simulados, correlação, ambíguos, escala, conflitos).
     """
     cfg = cfg or Configuracao()
@@ -156,6 +157,7 @@ def analisar(
             pares, cfg.criterio_ambiguidade, cfg.escolhas.get(el), espectro=medias)
         escala = matching.ajustar_escala_por_razao(corr, cfg.tolerancia_razao)
         corr["Intensidade_Sim_Ajustada"] = corr["Intensidade_Sim"] * escala["fator"]
+        corr["Suspeita_Autoabsorcao"] = corr["Experimental_nm"].isin(escala["suspeitas_autoabsorcao"])
         kp = kdet.kdet_projeto(corr, psim, p, cfg.tolerancia, limiar_critico=cfg.limiar_critico)
         ka = kdet.kdet_alias(corr, psim, (lmin, lmax), cfg.tolerancia)
         banco, conflitos = database.salvar_confirmados(
@@ -164,8 +166,13 @@ def analisar(
         gravar(psim, f"picos_simulados_{el}.csv")
         gravar(corr, f"correlacao_picos_{el}.csv")
         gravar(amb, f"ambiguos_{el}.csv")
-        resumo.append({"Elemento": el, **kp, **ka,
-                       "escala": escala["fator"], "par_escala": escala["par"]})
+        kp = {("status_projeto" if k == "status" else k): v for k, v in kp.items()}
+        resumo.append({"Elemento": el,
+                       # critério oficial: ALIAS (k_det > 0,5); o resto é diagnóstico
+                       "presente": ka["presente"], "k_det_alias": ka["k_det_alias"],
+                       **{k: v for k, v in ka.items() if k not in ("presente", "k_det_alias")},
+                       **kp, "escala": escala["fator"], "par_escala": escala["par"],
+                       "suspeitas_autoabsorcao": escala["suspeitas_autoabsorcao"]})
         por_elemento[el] = {"simulado": sim, "picos_simulados": psim, "correlacao": corr,
                             "ambiguos": amb, "escala": escala, "conflitos": conflitos,
                             "kdet": kp, "kdet_alias": ka}

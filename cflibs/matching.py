@@ -141,35 +141,61 @@ def ajustar_escala_por_razao(
     ressonantes autoabsorvidas (ex.: Cu 324,75 nm) quebram essa razão e são
     puladas. Sem par válido, usa a razão do pico mais intenso.
 
+    Pares rejeitados em que a linha teoricamente mais forte aparece fraca
+    demais (``razão_exp/razão_sim < 1 − tolerancia``) marcam essa linha como
+    suspeita de autoabsorção, para tratamento posterior com o SAC (Fase C).
+
     Parameters
     ----------
     correlacao : pandas.DataFrame
         ``correlacao_picos.csv``.
     tolerancia : float, default 0.2
-        Desvio relativo aceito entre as razões. O notebook usa 0,2; o Dossiê
-        (§4) fala em "tolerância de 70 %", mas no notebook o 0,7 foi atribuído
-        à variável do fator de escala. Ver o relatório (decisão pendente).
+        Desvio relativo aceito entre as razões (valor que rodou no notebook;
+        mantido por decisão de 07/12/2026. Com 0,7, o par autoabsorvido
+        Cu 324,75/327,40 nm seria aceito).
 
     Returns
     -------
     dict
         ``fator``, ``par`` (tupla de comprimentos de onda ou ``None``),
-        ``desvio`` e ``encontrado``.
+        ``desvio``, ``encontrado`` e ``suspeitas_autoabsorcao`` (lista de
+        comprimentos de onda experimentais).
     """
     c = correlacao.sort_values("Intensidade_Exp", ascending=False).reset_index(drop=True)
+    suspeitas: list[float] = []
     if c.empty:
-        return {"fator": np.nan, "par": None, "desvio": np.nan, "encontrado": False}
+        return {"fator": np.nan, "par": None, "desvio": np.nan, "encontrado": False,
+                "suspeitas_autoabsorcao": suspeitas}
+
+    def marcar(i, j, razao):
+        # Só marca quando a linha deficiente é a teoricamente mais forte do par:
+        # é ela que a autoabsorção atenua. razao < 1 → i está fraca demais.
+        si, sj = c.loc[i, "Intensidade_Sim"], c.loc[j, "Intensidade_Sim"]
+        if razao < 1 - tolerancia and si >= sj:
+            alvo = i
+        elif razao > 1 / (1 - tolerancia) and sj > si:
+            alvo = j
+        else:
+            return
+        w = float(c.loc[alvo, "Experimental_nm"])
+        if w not in suspeitas:
+            suspeitas.append(w)
+
     for i in range(len(c)):
         for j in range(i + 1, len(c)):
             e1, e2 = c.loc[i, "Intensidade_Exp"], c.loc[j, "Intensidade_Exp"]
             s1, s2 = c.loc[i, "Intensidade_Sim"], c.loc[j, "Intensidade_Sim"]
             if s1 == 0 or s2 == 0 or e2 == 0:
                 continue
-            desvio = abs((e1 / e2) / (s1 / s2) - 1)
+            razao = (e1 / e2) / (s1 / s2)
+            desvio = abs(razao - 1)
             if desvio < tolerancia:
                 return {"fator": (e1 / s1 + e2 / s2) / 2,
                         "par": (c.loc[i, "Experimental_nm"], c.loc[j, "Experimental_nm"]),
-                        "desvio": desvio, "encontrado": True}
+                        "desvio": desvio, "encontrado": True,
+                        "suspeitas_autoabsorcao": suspeitas}
+            marcar(i, j, razao)
     s0 = c.loc[0, "Intensidade_Sim"]
     return {"fator": c.loc[0, "Intensidade_Exp"] / s0 if s0 else np.nan,
-            "par": None, "desvio": np.nan, "encontrado": False}
+            "par": None, "desvio": np.nan, "encontrado": False,
+            "suspeitas_autoabsorcao": suspeitas}
