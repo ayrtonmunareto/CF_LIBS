@@ -23,6 +23,7 @@ No Colab: `!apt-get install unrar`.
 ```bash
 cflibs configuracoes Cobre_amostra.rar          # parâmetros de aquisição dos .esf
 cflibs analisar Cobre_amostra.rar -e Cu --html  # pipeline completo -> resultados/
+cflibs plasma resultados/picos.csv -e Cu --ne 1e17   # Fase B: T, McWhirter, composição
 ```
 
 ```python
@@ -44,6 +45,8 @@ O passo a passo, etapa por etapa, está em `notebooks/exemplo_cflibs.ipynb`.
 | `cflibs/matching.py` | correlação ±0,2 nm, ambiguidades, escala | `correlacao_picos_<El>.csv`, `ambiguos_<El>.csv` |
 | `cflibs/kdet.py` | k_det do ALIAS (critério oficial, > 0,5) e do projeto (diagnóstico, 7 sub-índices) | `resumo_kdet.csv` |
 | `cflibs/database.py` | banco cumulativo | `banco_picos_identificados.csv` |
+| `cflibs/atomic.py` | (Fase B) NIST ASD com cache, vácuo-ar, ionização | cache em `~/.cache/cflibs` |
+| `cflibs/plasma.py` | (Fase B) Boltzmann, Saha-Boltzmann, Stark, McWhirter, composição | `plasma.csv`, `composicao.csv` |
 | `cflibs/plots.py` | gráficos Plotly do notebook | `.html` |
 | `cflibs/pipeline.py`, `cflibs/cli.py` | pipeline único e linha de comando | |
 

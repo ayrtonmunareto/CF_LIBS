@@ -38,7 +38,7 @@ li { margin: 1.5pt 0; }
 <h1>cflibs: como funciona</h1>
 <div class="sub">Pipeline DP-LIBS / CF-LIBS em Python, Fase A (consolidação em pacote)<br>
 Embrapa Instrumentação, Laboratório de Óptica (São Carlos-SP) · Autor: Ayrton (ICMC/USP) · Supervisor: Dr. Paulino Ribeiro Villas Boas<br>
-Versão do pacote 0.1.1 · 7 de dezembro de 2026 (revisão com as decisões do k<sub>det</sub>) · branch <span class="mono">claude/project-thread-k4sjsj</span> do repositório <span class="mono">CF_LIBS</span></div>
+Versão do pacote 0.2.0 · 7 de dezembro de 2026 (decisões do k<sub>det</sub> e início da Fase B) · branch <span class="mono">claude/project-thread-k4sjsj</span> do repositório <span class="mono">CF_LIBS</span></div>
 </div>
 
 <h2>1. Resumo</h2>
@@ -207,28 +207,51 @@ pytest</pre>
 </table>
 <p class="small">Correções que não dependem do Dossiê: FWHM = 0 quando o máximo da derivada não coincidia com o máximo do sinal; <span class="mono">groupby(axis=1)</span> incompatível com pandas 3; modo wavelet <span class="mono">"per"</span> renomeado para <span class="mono">"periodization"</span>; leitura do cabeçalho por marcador em vez de <span class="mono">skiprows=40</span>.</p>
 
-<h2>9. Limitações conhecidas</h2>
+<h2 class="pb">9. Fase B: física do plasma (primeira versão)</h2>
+<p>Dois módulos novos levam o pacote do "qual elemento está presente" ao "quanto há de cada um". Comando: <span class="mono">cflibs plasma resultados/picos.csv -e Cu --ne 1e17</span>, ou <span class="mono">pipeline.analisar_plasma</span>.</p>
+<h3>9.1 Dados atômicos (atomic)</h3>
+<ul>
+<li><b>NIST ASD com cache.</b> <span class="mono">baixar_linhas_nist</span> e <span class="mono">baixar_niveis_nist</span> consultam o NIST (λ, A<sub>ki</sub>, g<sub>k</sub>, g<sub>i</sub>, E<sub>k</sub>, E<sub>i</sub>, espécie; níveis g e E) e gravam em <span class="mono">~/.cache/cflibs</span>. Depois da primeira consulta, tudo roda offline. <b>Ainda não testado contra o NIST real</b>: o acesso ao site estava bloqueado no ambiente de desenvolvimento. Precisa de uma rodada no Colab para conferir as colunas do CSV do NIST.</li>
+<li><b>Conversão vácuo-ar</b> (Edlén, 1966; Birch e Downs, 1993), só acima de 200 nm: (n − 1)·10⁸ = 8342,54 + 2 406 147/(130 − σ²) + 15 998/(38,9 − σ²). Teste: H<sub>α</sub> 656,461 nm (vácuo) → 656,280 nm (ar).</li>
+<li>Energias de ionização (I e II) de 22 elementos frequentes em solos, plantas e metais.</li>
+</ul>
+<h3>9.2 Plasma (plasma)</h3>
+<ul>
+<li><b>Função de partição</b> U(T) = Σ g<sub>j</sub> exp(−E<sub>j</sub>/k<sub>B</sub>T), truncada na energia de ionização.</li>
+<li><b>Gráfico de Boltzmann</b> com retas paralelas por espécie (T comum, um intercepto por espécie), por mínimos quadrados ponderados, com incerteza de T (Ciucci et al., 1999).</li>
+<li><b>Saha-Boltzmann</b> iterativo para usar linhas neutras e iônicas no mesmo gráfico (Aragón e Aguilera, 2008).</li>
+<li><b>Densidade eletrônica por Stark</b>: n<sub>e</sub> = (Δλ<sub>S</sub>/2w)·10¹⁶ cm⁻³ a partir do FWHM Lorentziano ajustado, descontada a largura instrumental; inversão de Voigt de Olivero e Longbothum (1977) disponível. O parâmetro w de cada linha precisa vir da literatura, com citação; o pacote não traz valores.</li>
+<li><b>McWhirter</b>: n<sub>e</sub> ≥ 1,6·10¹² T<sup>1/2</sup>(ΔE)³ cm⁻³, com ΔE a maior energia de transição usada.</li>
+<li><b>Composição CF-LIBS</b>: F·C<sub>s</sub> = U<sub>s</sub>(T)·e<sup>q<sub>s</sub></sup>, fração iônica pela equação de Saha, normalização ΣC = 1, em fração atômica e mássica.</li>
+<li><b>Casamento com o banco</b> (<span class="mono">casar_linhas_banco</span>): estima e desconta o deslocamento de calibração (mediana ponderada) e casa com tolerância estreita (0,05 nm).</li>
+</ul>
+<h3>9.3 Primeiro resultado no cobre</h3>
+<figure><img src="fig_boltzmann.png" style="width:85%"><figcaption><b>Figura 4.</b> Gráfico de Boltzmann de Cu I com 11 linhas casadas (deslocamento estimado: +0,042 nm). As ressonantes 324,75 e 327,40 nm (E<sub>i</sub> = 0) ficam muito abaixo das linhas de mesmo E<sub>k</sub> (510,55 e 578,21 nm), sinal claro de autoabsorção, e foram excluídas.</figcaption></figure>
+<p>Com as 9 linhas restantes, T = 0,78 ± 0,19 eV (9 000 K), R² = 0,70. É um valor típico de plasmas de Cu em LIBS, mas a dispersão ainda é grande. Linhas de E<sub>k</sub> parecido divergem até 3 unidades de ln, o que aponta para autoabsorção residual (510,55, 570,02 e 578,21 nm também terminam em níveis metaestáveis baixos) e para a falta de calibração da resposta espectral. Com n<sub>e</sub> = 10¹⁷ cm⁻³ (valor ilustrativo, ainda sem Stark), McWhirter exige ≥ 1,3·10¹⁶ cm⁻³ e passa. Num metal puro, a composição é trivialmente 100 % Cu; o teste real da quantificação precisa de uma amostra com vários elementos e concentração conhecida.</p>
+<p class="small">Os 36 testes incluem os casos sintéticos em LTE: o gráfico de Boltzmann recupera T exata e a razão de interceptos entre duas espécies; o Saha-Boltzmann recupera T a partir de 0,7 eV; a composição bate com a fração de Saha; o casamento estima um deslocamento de 0,04 nm.</p>
+
+<h2>10. Limitações conhecidas</h2>
 <ul>
 <li>O simLIBS precisa de acesso a physics.nist.gov. No ambiente onde estes testes rodaram esse acesso estava bloqueado, então a validação usou a tabela offline com 12 linhas de Cu I. No Colab ou na rede da Embrapa o simLIBS deve funcionar normalmente. Vale rodar <span class="mono">cflibs analisar ... -e Cu</span> lá e comparar.</li>
-<li>A tabela offline de Cu I tem valores arredondados do NIST, só para testes. Não deve ser usada em quantificação.</li>
+<li>A tabela offline de Cu I e os níveis de Cu I/II (truncados) têm valores arredondados do NIST, só para testes. Não devem ser usados em quantificação.</li>
+<li>A função U(T) truncada na ionização ignora o abaixamento de Debye; para n<sub>e</sub> ~ 10¹⁷ cm⁻³ o efeito é pequeno, mas pode ser incluído.</li>
 <li>A unidade de <span class="mono">delay time</span> e <span class="mono">gate width</span> nos .esf não está no arquivo; a leitura em ps é uma suposição.</li>
 <li>Só um conjunto de dados (cobre, um interpulso) foi testado. Os parâmetros de detecção foram ajustados no notebook para esse tipo de espectro.</li>
 </ul>
 
-<h2 class="pb">10. Sugestões para concluir e melhorar</h2>
-<h3>Fase B: física CF-LIBS (próximo passo)</h3>
+<h2 class="pb">11. Sugestões para concluir e melhorar</h2>
+<h3>Fase B: o que falta</h3>
 <ol>
-<li><b>Banco atômico local.</b> Baixar do NIST ASD, uma vez por elemento, as tabelas de linhas (λ, A<sub>ki</sub>, g<sub>k</sub>, E<sub>k</sub>, E<sub>i</sub>, espécie) e de níveis, e guardar em cache. O código de <span class="mono">astroquery</span> dos notebooks antigos é um bom começo. Isso também substitui a tabela offline e remove a dependência de rede.</li>
-<li><b>Conversão vácuo-ar</b> (Edlén, 1966; Birch e Downs, 1993) acima de 200 nm, conforme a regra do projeto, aplicada ao banco antes do casamento.</li>
-<li><b>Gráfico de Boltzmann e Saha-Boltzmann</b> para T<sub>e</sub>: ln(Iλ/g<sub>k</sub>A<sub>ki</sub>) × E<sub>k</sub>, com regressão ponderada e incerteza (Aragón e Aguilera, 2008). A função <span class="mono">simular_por_linhas</span> já usa a mesma equação.</li>
-<li><b>Densidade eletrônica por Stark</b>: n<sub>e</sub> = (Δλ<sub>Stark</sub>/2w)·10¹⁶ cm⁻³ a partir do FWHM Lorentziano já ajustado, descontada a largura instrumental, que deve ser medida com uma lâmpada ou com linhas finas. Para Cu, usar 515,32 ou 521,82 nm, que são menos autoabsorvidas, ou H<sub>α</sub> 656,3 nm se estiver presente.</li>
-<li><b>Funções de partição U(T)</b> pelos níveis do NIST, <b>equação de Saha</b> para a razão iônica, interceptos → densidades e <b>normalização</b> ΣC = 100 % (Ciucci et al., 1999; Tognoni et al., 2010).</li>
+<li><b>Rodar o download do NIST no Colab</b> para Cu, Ca, Al, Na, N, Fe e conferir as colunas; depois o cache serve offline.</li>
+<li><b>Parâmetros Stark w</b> de linhas isoladas (para Cu, 515,32 e 521,82 nm; ou H<sub>α</sub>, se aparecer) com referência, e a <b>largura instrumental</b> do ARYELLE medida com lâmpada.</li>
+<li>Incluir o <b>abaixamento do potencial de ionização</b> (Debye) em U(T) e na equação de Saha.</li>
+<li><b>Incertezas</b> da composição por Monte Carlo (incerteza de A<sub>ki</sub> pela classe de exatidão do NIST + incerteza das áreas).</li>
 </ol>
 <h3>Fase C: auditoria</h3>
 <ol>
 <li><b>McWhirter</b>: n<sub>e</sub> ≥ 1,6·10¹² T<sup>1/2</sup> (ΔE)³ cm⁻³, mais os critérios temporais e espaciais de Cristoforetti et al. (2010). Gerar "Pass/Fail" por execução.</li>
 <li><b>SAC</b> (El Sherbini et al., 2005) por razão de linhas da mesma espécie, excluindo da regressão as linhas autoabsorvidas. O teste com cobre mostra que isso é indispensável (324,75 nm está fortemente autoabsorvida).</li>
-<li><b>Resposta espectral</b>: calibrar a eficiência do sistema com lâmpada de deutério e halogênio, ou corrigir pelas razões de linhas de um padrão. Sem isso, razões entre 300 e 500 nm ficam distorcidas (ver seção 7).</li>
+<li><b>Resposta espectral</b>: calibrar a eficiência do sistema com lâmpada de deutério e halogênio, ou corrigir pelas razões de linhas de um padrão. Sem isso, razões entre 300 e 500 nm ficam distorcidas (ver seções 7 e 9).</li>
 <li><b>Calibração de λ</b>: estimar o deslocamento por linhas conhecidas (Cu, N, O, H) e corrigir antes do casamento. Hoje ele é de +0,03 a +0,045 nm.</li>
 </ol>
 <h3>Fase D: validação e lançamento</h3>
@@ -253,7 +276,9 @@ pytest</pre>
 <li>Griem H. R. <i>Spectral Line Broadening by Plasmas</i>. Academic Press, 1974.</li>
 <li>Konjević N. Plasma broadening and shifting of non-hydrogenic spectral lines: present status and applications. <i>Phys. Rep.</i> 316 (1999) 339–401.</li>
 <li>Kramida A., Ralchenko Yu., Reader J., NIST ASD Team. <i>NIST Atomic Spectra Database</i>. National Institute of Standards and Technology.</li>
+<li>McWhirter R. W. P. Spectral intensities. In: Huddlestone R. H., Leonard S. L. (eds.), <i>Plasma Diagnostic Techniques</i>. Academic Press, 1965, 201–264.</li>
 <li>Noël C., Neoričić L., Alvarez-Llamas C., Cugerone A., Fabre C., Duponchel L., Motto-Ros V. Automated line identification for atomic spectroscopy (ALIAS): Application to LIBS imaging data processing. <i>Spectrochim. Acta B</i> 231 (2025) 107255.</li>
+<li>Olivero J. J., Longbothum R. L. Empirical fits to the Voigt line width: a brief review. <i>J. Quant. Spectrosc. Radiat. Transfer</i> 17 (1977) 233–236.</li>
 <li>Savitzky A., Golay M. J. E. Smoothing and differentiation of data by simplified least squares procedures. <i>Anal. Chem.</i> 36 (1964) 1627–1639.</li>
 <li>Tognoni E. et al. Calibration-free laser-induced breakdown spectroscopy: state of the art. <i>Spectrochim. Acta B</i> 65 (2010) 1–14.</li>
 </ol>
