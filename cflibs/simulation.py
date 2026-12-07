@@ -1,0 +1,171 @@
+"""Espectro teórico: simLIBS (NIST LIBS) ou simulação offline por lista de linhas.
+
+Corresponde às células "Gerar amostra simulada" e "Picos do simulado".
+
+* :func:`simular_simlibs` chama o pacote ``simLIBS`` (PyPI), que consulta
+  o *NIST LIBS Database* (precisa de internet com acesso a physics.nist.gov);
+* :func:`simular_por_linhas` gera um espectro em equilíbrio termodinâmico
+  local (LTE) a partir de uma tabela de linhas (λ, A_ki, g_k, E_k), sem rede.
+  É a mesma equação de Boltzmann usada depois no CF-LIBS (Ciucci et al., 1999;
+  Tognoni et al., 2010):
+
+      I_ki ∝ (g_k A_ki / λ) · exp(−E_k / k_B T)
+
+Uma tabela pequena de linhas de Cu I está em ``cflibs/data/linhas_cu_i.csv``
+(valores do NIST ASD, arredondados, só para testes offline).
+"""
+from __future__ import annotations
+
+from importlib import resources
+
+import numpy as np
+import pandas as pd
+
+from .peaks import ajustar_lorentzianas, detectar_picos
+
+__all__ = [
+    "simular_simlibs",
+    "simular_por_linhas",
+    "carregar_linhas_exemplo",
+    "picos_simulados",
+]
+
+K_B_EV = 8.617333262e-5  # constante de Boltzmann em eV/K
+
+
+def simular_simlibs(
+    elemento: str,
+    low_w: float = 200,
+    upper_w: float = 800,
+    Te: float = 1.0,
+    Ne: float = 1e17,
+    resolution: int = 100000,
+    max_ion_charge: int = 3,
+    webscraping: str = "static",
+) -> pd.DataFrame:
+    """Espectro de um elemento a 100 % pelo simLIBS (parâmetros do notebook).
+
+    Parameters
+    ----------
+    elemento : str
+        Símbolo químico (ex.: ``'Cu'``).
+    low_w, upper_w : float
+        Janela em nm (use os limites do espectro experimental).
+    Te : float, default 1.0
+        Temperatura eletrônica em eV.
+    Ne : float, default 1e17
+        Densidade eletrônica em cm⁻³.
+    resolution : int, default 100000
+        Poder de resolução λ/Δλ.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Colunas ``wavelength`` e ``intensity`` (formato de ``simulado.csv``).
+
+    Raises
+    ------
+    ImportError
+        Se o pacote ``simLIBS`` não estiver instalado.
+    """
+    from simLIBS import SimulatedLIBS
+
+    libs = SimulatedLIBS(
+        Te=Te, Ne=Ne, elements=[elemento], percentages=[100],
+        resolution=resolution, low_w=low_w, upper_w=upper_w,
+        max_ion_charge=max_ion_charge, webscraping=webscraping,
+    )
+    df = libs.get_interpolated_spectrum()
+    if not isinstance(df, pd.DataFrame):
+        df = pd.DataFrame(df)
+    return df.rename(columns=str.lower)[["wavelength", "intensity"]]
+
+
+def carregar_linhas_exemplo(elemento: str = "Cu") -> pd.DataFrame:
+    """Carrega a tabela offline de linhas (atualmente só Cu I).
+
+    Returns
+    -------
+    pandas.DataFrame
+        ``wavelength_nm``, ``especie``, ``Aki``, ``gk``, ``Ek_eV``, ``Ei_eV``.
+    """
+    if elemento != "Cu":
+        raise ValueError("Tabela offline disponível só para Cu; use simular_simlibs.")
+    with resources.files("cflibs.data").joinpath("linhas_cu_i.csv").open() as f:
+        return pd.read_csv(f, comment="#")
+
+
+def simular_por_linhas(
+    linhas: pd.DataFrame,
+    low_w: float,
+    upper_w: float,
+    Te_eV: float = 1.0,
+    fwhm_nm: float = 0.05,
+    passo_nm: float = 0.005,
+) -> pd.DataFrame:
+    """Espectro LTE de uma espécie a partir de uma tabela de linhas.
+
+    Cada linha recebe intensidade ``g_k A_ki / λ · exp(−E_k/T)`` e perfil
+    Lorentziano de largura ``fwhm_nm`` (alargamento Stark dominante). A função
+    de partição é omitida porque é a mesma para todas as linhas de uma espécie.
+
+    Parameters
+    ----------
+    linhas : pandas.DataFrame
+        Colunas ``wavelength_nm``, ``Aki`` (s⁻¹), ``gk`` e ``Ek_eV``.
+    low_w, upper_w : float
+        Janela em nm.
+    Te_eV : float, default 1.0
+        Temperatura de excitação em eV.
+    fwhm_nm : float, default 0.05
+    passo_nm : float, default 0.005
+
+    Returns
+    -------
+    pandas.DataFrame
+        ``wavelength`` e ``intensity`` (máximo normalizado a 1).
+    """
+    x = np.arange(low_w, upper_w + passo_nm, passo_nm)
+    y = np.zeros_like(x)
+    sel = linhas[(linhas["wavelength_nm"] >= low_w) & (linhas["wavelength_nm"] <= upper_w)]
+    g = fwhm_nm / 2
+    for _, r in sel.iterrows():
+        inten = r["gk"] * r["Aki"] / r["wavelength_nm"] * np.exp(-r["Ek_eV"] / Te_eV)
+        y += inten * g**2 / ((x - r["wavelength_nm"]) ** 2 + g**2)
+    if y.max() > 0:
+        y /= y.max()
+    return pd.DataFrame({"wavelength": x, "intensity": y})
+
+
+def picos_simulados(simulado: pd.DataFrame, ajustar: bool = True) -> pd.DataFrame:
+    """Detecta e ajusta os picos do espectro teórico (``picos_simulados.csv``).
+
+    Usa os parâmetros da célula "Picos do simulado" do notebook: janela 9,
+    distância 11, derivada negativa zerada e limiares 0,01 %/0,1 % quando o
+    máximo da derivada passa de 10⁴, ou 2,5 %/1 % caso contrário.
+
+    Returns
+    -------
+    pandas.DataFrame
+        ``wavelength``, ``intensity``, ``FWHM`` e, se ``ajustar``, as colunas
+        do ajuste Lorentziano (``Area_Lorentziana`` etc.).
+    """
+    from scipy.signal import savgol_filter
+
+    x = simulado["wavelength"].to_numpy(float)
+    y = simulado["intensity"].to_numpy(float)
+    suave = savgol_filter(y, 9, 3)
+    d2max = np.max(np.clip(-savgol_filter(y, 9, 3, deriv=2), 0, None))
+    alt, prom = (0.0001, 0.001) if d2max > 1e4 else (0.025, 0.01)
+    p = detectar_picos(x, y, y, sinal_largura=suave, janela_derivada=9, ordem=3, altura_rel=alt,
+                       proeminencia_rel=prom, largura_min=None, distancia=11,
+                       zerar_negativos=True)
+    p = p.rename(columns={"Wavelength": "wavelength", "Intensidade": "intensity",
+                          "FWHM_nm": "FWHM"}).drop(columns=["SNR"])
+    if ajustar and not p.empty:
+        p = ajustar_lorentzianas(
+            x, y, p, col_x="wavelength", col_y="intensity", col_fwhm="FWHM",
+            desloc_max=0.2, amp_lim=(0.5, 1.5), hwhm_min=0.01, hwhm_max_abs=0.5,
+            hwhm_max_rel=np.inf, hwhm_padrao=0.05, fundo_linear=False,
+        )
+    return p

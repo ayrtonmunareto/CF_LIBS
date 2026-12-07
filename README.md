@@ -1,1 +1,65 @@
 # CF_LIBS
+
+Biblioteca e pipeline em Python para espectros de **DP-LIBS** (LIBS de duplo pulso):
+leitura dos arquivos `.esf` do espectrômetro ARYELLE, filtragem, detecção de picos,
+identificação de elementos inspirada no **ALIAS** (Noël et al., 2025) e, nas próximas
+fases, quantificação sem curva de calibração (**CF-LIBS**).
+
+Embrapa Instrumentação, Laboratório de Óptica (São Carlos-SP).
+Autor: Ayrton (ICMC/USP). Supervisão: Dr. Paulino Ribeiro Villas Boas.
+
+## Instalação
+
+```bash
+pip install -e .            # pacote + CLI "cflibs"
+pip install -e ".[sim,dev]" # + simLIBS (espectro teórico via NIST) e pytest
+```
+
+Para ler `.rar` é preciso um extrator no sistema (`unrar`, `unar` ou `bsdtar`).
+No Colab: `!apt-get install unrar`.
+
+## Uso rápido
+
+```bash
+cflibs configuracoes Cobre_amostra.rar          # parâmetros de aquisição dos .esf
+cflibs analisar Cobre_amostra.rar -e Cu --html  # pipeline completo -> resultados/
+```
+
+```python
+from cflibs.pipeline import analisar, Configuracao
+r = analisar("Cobre_amostra.rar", ["Cu"], saida="resultados", cfg=Configuracao())
+r["resumo"]   # k_det do projeto e do ALIAS por elemento
+```
+
+O passo a passo, etapa por etapa, está em `notebooks/exemplo_cflibs.ipynb`.
+
+## Estrutura
+
+| Módulo | Etapa do notebook | Saída |
+|---|---|---|
+| `cflibs/io.py` | leitura do `.rar`/`.esf`, médias, metadados | `medias.csv`, `configuracoes.csv` |
+| `cflibs/preprocess.py` | PCHIP 5x, top-hat, wavelet sym8, Savitzky-Golay | `espectro_filtrado.csv` |
+| `cflibs/peaks.py` | 2ª derivada, FWHM, filtro de largura, Lorentz | `picos.csv` |
+| `cflibs/simulation.py` | simLIBS ou simulação offline por linhas | `simulado_<El>.csv`, `picos_simulados_<El>.csv` |
+| `cflibs/matching.py` | correlação ±0,2 nm, ambiguidades, escala | `correlacao_picos_<El>.csv`, `ambiguos_<El>.csv` |
+| `cflibs/kdet.py` | k_det do projeto (6+1 sub-índices) e do ALIAS | `resumo_kdet.csv` |
+| `cflibs/database.py` | banco cumulativo | `banco_picos_identificados.csv` |
+| `cflibs/plots.py` | gráficos Plotly do notebook | `.html` |
+| `cflibs/pipeline.py`, `cflibs/cli.py` | pipeline único e linha de comando | |
+
+`notebooks/CF-LIBS_pipeline_limpo.ipynb` é o notebook de referência (versão limpa);
+`notebooks/arquivo/` guarda os notebooks antigos do Colab, como histórico.
+
+## Testes
+
+```bash
+pytest
+```
+
+Os testes usam um espectro sintético. Se `Cobre_amostra.rar` estiver em
+`/mnt/project-files/dados/` (ou em `CFLIBS_DADOS_COBRE`), também rodam com os dados reais.
+Dados brutos não são versionados (o repositório é público).
+
+## Licença
+
+GPL-3.0-or-later. Copyright (C) 2026 Embrapa Instrumentação.
