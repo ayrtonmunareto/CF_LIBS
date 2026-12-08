@@ -2,6 +2,19 @@
 
 Funciona em Windows, Linux e macOS. Leva uns 10 minutos na primeira vez.
 
+## Jeito mais fácil no Windows: arquivos .bat
+
+1. Instale o Python (python.org, marque **"Add python.exe to PATH"**) e baixe o projeto
+   (Git ou *Code → Download ZIP*, depois extraia).
+2. Na pasta `windows/`, dê dois cliques em **`instalar.bat`**. Ele cria o ambiente,
+   instala tudo e roda os testes. Só precisa fazer isso uma vez.
+3. Para analisar, **arraste o `.rar`** (ou a pasta com os `.esf`) **sobre
+   `rodar_triagem.bat`**, ou dê dois cliques nele e cole o caminho. Ele pergunta quais
+   elementos testar (Enter = lista padrão de 21), roda a triagem, gera os gráficos HTML
+   do elemento mais provável e abre a pasta `resultados\<nome do arquivo>`.
+
+Os passos abaixo fazem o mesmo pela linha de comando.
+
 ## 1. Instale o que é preciso (uma vez só)
 
 | Programa | Onde baixar | Observação |
