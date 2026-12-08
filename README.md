@@ -18,10 +18,13 @@ pip install -e ".[sim,dev]" # + simLIBS (espectro teórico via NIST) e pytest
 Para ler `.rar` é preciso um extrator no sistema (`unrar`, `unar` ou `bsdtar`).
 No Colab: `!apt-get install unrar`.
 
+Passo a passo para Windows, Linux e macOS: [docs/INSTALACAO.md](docs/INSTALACAO.md).
+
 ## Uso rápido
 
 ```bash
 cflibs configuracoes Cobre_amostra.rar          # parâmetros de aquisição dos .esf
+cflibs triagem Cobre_amostra.rar                # testa ~20 elementos automaticamente
 cflibs analisar Cobre_amostra.rar -e Cu --html  # pipeline completo -> resultados/
 cflibs plasma resultados/picos.csv -e Cu --ne 1e17   # Fase B: T, McWhirter, composição
 ```

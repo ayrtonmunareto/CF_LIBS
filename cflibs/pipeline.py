@@ -20,7 +20,13 @@ import pandas as pd
 
 from . import database, io, kdet, matching, peaks, preprocess, simulation
 
-__all__ = ["Configuracao", "analisar"]
+__all__ = ["Configuracao", "analisar", "triagem", "CANDIDATOS_PADRAO", "analisar_plasma"]
+
+#: Elementos testados por padrão na triagem automática: majoritários e traços
+#: frequentes em solos tropicais, plantas (milho) e ligas metálicas, com linhas
+#: fortes entre ~270 e ~800 nm, mais H, N e O do ar.
+CANDIDATOS_PADRAO = ["Al", "Ba", "C", "Ca", "Cr", "Cu", "Fe", "H", "K", "Li", "Mg", "Mn",
+                     "N", "Na", "Ni", "O", "Pb", "Si", "Sr", "Ti", "Zn"]
 
 
 @dataclass
@@ -39,10 +45,11 @@ class Configuracao:
         Aplica o filtro de largura do Dossiê §3.2.
     fundo_linear : bool
         Intercepto linear local no ajuste Lorentziano (Dossiê §3.2).
-    simulador : {'auto', 'simlibs', 'offline'}
-        ``'simlibs'`` precisa de acesso a physics.nist.gov; ``'offline'``
-        usa :func:`simulation.simular_por_linhas` com a tabela embutida (só Cu);
-        ``'auto'`` tenta o simLIBS e, se falhar, usa a tabela offline com aviso.
+    simulador : {'auto', 'simlibs', 'nist', 'offline'}
+        ``'simlibs'`` precisa de acesso a physics.nist.gov; ``'nist'`` usa
+        :func:`simulation.simular_nist` com o cache local do NIST ASD;
+        ``'offline'`` usa a tabela embutida (só Cu); ``'auto'`` tenta simLIBS,
+        depois o cache NIST, depois a tabela offline, com aviso.
     Te_eV, Ne_cm3 : float
         Condições da simulação (1 eV, 1e17 cm⁻³).
     criterio_ambiguidade : str
@@ -74,15 +81,26 @@ class Configuracao:
 
 
 def _simular(elemento: str, lmin: float, lmax: float, cfg: Configuracao) -> pd.DataFrame:
-    if cfg.simulador != "offline":
+    erros = []
+    if cfg.simulador in ("auto", "simlibs"):
         try:
             return simulation.simular_simlibs(elemento, lmin, lmax, Te=cfg.Te_eV, Ne=cfg.Ne_cm3)
         except Exception as erro:
             if cfg.simulador == "simlibs":
                 raise
-            warnings.warn(f"simLIBS indisponível ({type(erro).__name__}); "
-                          f"usando a tabela offline de linhas para {elemento}.")
-    linhas = simulation.carregar_linhas_exemplo(elemento)
+            erros.append(f"simLIBS: {type(erro).__name__}")
+    if cfg.simulador in ("auto", "nist"):
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                return simulation.simular_nist(elemento, lmin, lmax, cfg.Te_eV, cfg.Ne_cm3)
+        except Exception as erro:
+            if cfg.simulador == "nist":
+                raise
+            erros.append(f"NIST: {type(erro).__name__}")
+    linhas = simulation.carregar_linhas_exemplo(elemento)  # só Cu; senão ValueError
+    if erros:
+        warnings.warn(f"{elemento}: {'; '.join(erros)}; usando a tabela offline de teste.")
     return simulation.simular_por_linhas(linhas, lmin, lmax, Te_eV=cfg.Te_eV)
 
 
@@ -92,6 +110,8 @@ def analisar(
     saida=None,
     cfg: Configuracao | None = None,
     banco_existente=None,
+    ignorar_falhas: bool = False,
+    banco_somente_presentes: bool = False,
 ) -> dict:
     """Executa o pipeline completo.
 
@@ -106,6 +126,11 @@ def analisar(
     cfg : Configuracao, optional
     banco_existente : str or Path, optional
         Banco cumulativo de análises anteriores.
+    ignorar_falhas : bool, default False
+        Se ``True``, um elemento sem dados de simulação é registrado em
+        ``falhas`` em vez de interromper a análise.
+    banco_somente_presentes : bool, default False
+        Grava no banco só os elementos com k_det do ALIAS > 0,5.
 
     Returns
     -------
@@ -149,40 +174,94 @@ def analisar(
 
     lmin, lmax = float(medias["Wavelength"].min()), float(medias["Wavelength"].max())
     banco = database.carregar_banco(banco_existente) if banco_existente else database._vazio()
-    resumo, por_elemento = [], {}
+    resumo, por_elemento, falhas = [], {}, []
     for el in elementos:
-        sim = _simular(el, lmin, lmax, cfg)
-        psim = simulation.picos_simulados(sim)
-        pares = matching.correlacionar_picos(psim, p, cfg.tolerancia)
-        corr, amb = matching.resolver_ambiguidades(
-            pares, cfg.criterio_ambiguidade, cfg.escolhas.get(el), espectro=medias)
-        escala = matching.ajustar_escala_por_razao(corr, cfg.tolerancia_razao)
-        corr["Intensidade_Sim_Ajustada"] = corr["Intensidade_Sim"] * escala["fator"]
-        corr["Suspeita_Autoabsorcao"] = corr["Experimental_nm"].isin(escala["suspeitas_autoabsorcao"])
-        kp = kdet.kdet_projeto(corr, psim, p, cfg.tolerancia, limiar_critico=cfg.limiar_critico)
-        ka = kdet.kdet_alias(corr, psim, (lmin, lmax), cfg.tolerancia)
-        banco, conflitos = database.salvar_confirmados(
-            banco, corr, el, cfg.tolerancia, cfg.decisoes_banco.get(el))
-        gravar(sim, f"simulado_{el}.csv")
-        gravar(psim, f"picos_simulados_{el}.csv")
-        gravar(corr, f"correlacao_picos_{el}.csv")
-        gravar(amb, f"ambiguos_{el}.csv")
-        kp = {("status_projeto" if k == "status" else k): v for k, v in kp.items()}
-        resumo.append({"Elemento": el,
-                       # critério oficial: ALIAS (k_det > 0,5); o resto é diagnóstico
-                       "presente": ka["presente"], "k_det_alias": ka["k_det_alias"],
-                       **{k: v for k, v in ka.items() if k not in ("presente", "k_det_alias")},
-                       **kp, "escala": escala["fator"], "par_escala": escala["par"],
-                       "suspeitas_autoabsorcao": escala["suspeitas_autoabsorcao"]})
-        por_elemento[el] = {"simulado": sim, "picos_simulados": psim, "correlacao": corr,
-                            "ambiguos": amb, "escala": escala, "conflitos": conflitos,
-                            "kdet": kp, "kdet_alias": ka}
+        try:
+            res, det = _avaliar_elemento(el, p, medias, lmin, lmax, cfg)
+        except Exception as erro:
+            if not ignorar_falhas:
+                raise
+            falhas.append({"Elemento": el, "erro": f"{type(erro).__name__}: {erro}"[:300]})
+            continue
+        resumo.append(res)
+        por_elemento[el] = det
+        gravar(det["simulado"], f"simulado_{el}.csv")
+        gravar(det["picos_simulados"], f"picos_simulados_{el}.csv")
+        gravar(det["correlacao"], f"correlacao_picos_{el}.csv")
+        gravar(det["ambiguos"], f"ambiguos_{el}.csv")
+    resumo = pd.DataFrame(resumo)
+    if not resumo.empty:
+        resumo = resumo.sort_values("k_det_alias", ascending=False).reset_index(drop=True)
+        # o banco recebe primeiro os elementos com maior k_det: em conflito sem
+        # decisão do operador, o pico fica com o mais provável
+        for el in resumo["Elemento"]:
+            if banco_somente_presentes and not por_elemento[el]["kdet_alias"]["presente"]:
+                por_elemento[el]["conflitos"] = pd.DataFrame()
+                continue
+            banco, conf = database.salvar_confirmados(
+                banco, por_elemento[el]["correlacao"], el, cfg.tolerancia,
+                cfg.decisoes_banco.get(el))
+            por_elemento[el]["conflitos"] = conf
     banco = database.adicionar_desconhecidos(banco, p, cfg.tolerancia)
     gravar(banco, "banco_picos_identificados.csv")
-    resumo = pd.DataFrame(resumo)
     gravar(resumo, "resumo_kdet.csv")
+    falhas = pd.DataFrame(falhas, columns=["Elemento", "erro"])
+    if not falhas.empty:
+        gravar(falhas, "elementos_nao_testados.csv")
     return {"medias": medias, "configuracoes": configuracoes, "filtrado": filtrado,
-            "picos": p, "banco": banco, "resumo": resumo, "por_elemento": por_elemento}
+            "picos": p, "banco": banco, "resumo": resumo, "por_elemento": por_elemento,
+            "falhas": falhas}
+
+
+def _avaliar_elemento(el, p, medias, lmin, lmax, cfg):
+    sim = _simular(el, lmin, lmax, cfg)
+    psim = simulation.picos_simulados(sim)
+    pares = matching.correlacionar_picos(psim, p, cfg.tolerancia)
+    corr, amb = matching.resolver_ambiguidades(
+        pares, cfg.criterio_ambiguidade, cfg.escolhas.get(el), espectro=medias)
+    escala = matching.ajustar_escala_por_razao(corr, cfg.tolerancia_razao)
+    corr["Intensidade_Sim_Ajustada"] = corr["Intensidade_Sim"] * escala["fator"]
+    corr["Suspeita_Autoabsorcao"] = corr["Experimental_nm"].isin(escala["suspeitas_autoabsorcao"])
+    kp = kdet.kdet_projeto(corr, psim, p, cfg.tolerancia, limiar_critico=cfg.limiar_critico)
+    ka = kdet.kdet_alias(corr, psim, (lmin, lmax), cfg.tolerancia)
+    kp = {("status_projeto" if k == "status" else k): v for k, v in kp.items()}
+    res = {"Elemento": el,
+           # critério oficial: ALIAS (k_det > 0,5); o resto é diagnóstico
+           "presente": ka["presente"], "k_det_alias": ka["k_det_alias"],
+           **{k: v for k, v in ka.items() if k not in ("presente", "k_det_alias")},
+           **kp, "escala": escala["fator"], "par_escala": escala["par"],
+           "suspeitas_autoabsorcao": escala["suspeitas_autoabsorcao"]}
+    det = {"simulado": sim, "picos_simulados": psim, "correlacao": corr, "ambiguos": amb,
+           "escala": escala, "conflitos": pd.DataFrame(), "kdet": kp, "kdet_alias": ka}
+    return res, det
+
+
+def triagem(
+    entrada,
+    candidatos: list[str] | None = None,
+    saida=None,
+    cfg: Configuracao | None = None,
+    banco_existente=None,
+) -> dict:
+    """Testa automaticamente uma lista de elementos candidatos.
+
+    Roda :func:`analisar` para todos os ``candidatos`` (padrão
+    :data:`CANDIDATOS_PADRAO`), ordena pelo k_det do ALIAS e grava no banco
+    só os elementos presentes (k_det > 0,5), do mais provável para o menos.
+    Elementos sem dados de simulação (sem rede e sem cache) não interrompem a
+    triagem: aparecem em ``falhas`` / ``elementos_nao_testados.csv``.
+
+    Returns
+    -------
+    dict
+        O mesmo de :func:`analisar`, com ``presentes`` (lista ordenada).
+    """
+    r = analisar(entrada, candidatos or CANDIDATOS_PADRAO, saida=saida, cfg=cfg,
+                 banco_existente=banco_existente, ignorar_falhas=True,
+                 banco_somente_presentes=True)
+    r["presentes"] = (r["resumo"].loc[r["resumo"]["presente"], "Elemento"].tolist()
+                      if not r["resumo"].empty else [])
+    return r
 
 
 def analisar_plasma(

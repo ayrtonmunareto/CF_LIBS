@@ -59,3 +59,37 @@ def test_plasma_cobre(tmp_path):
     assert main(["plasma", str(tmp_path / "picos.csv"), "-e", "Cu", "--ne", "1e17",
                  "-o", str(tmp_path / "cli")]) == 0
     assert (tmp_path / "cli" / "composicao.csv").exists()
+
+
+def test_triagem_ordena_e_registra_falhas(tmp_path, sintetico, monkeypatch):
+    import pandas as pd
+
+    from cflibs import pipeline, simulation
+    from cflibs.pipeline import triagem
+
+    real = pipeline._simular
+
+    def falso(el, lmin, lmax, cfg):
+        if el == "Xx":  # elemento fictício com linhas onde o espectro não tem nada
+            x = pd.Series(range(int(lmin) * 100, int(lmax) * 100)) / 100
+            lin = pd.DataFrame({"wavelength_nm": [350.0, 450.0], "Aki": [1e8, 1e8],
+                                "gk": [2, 2], "Ek_eV": [3.5, 3.0]})
+            return simulation.simular_por_linhas(lin, lmin, lmax)
+        return real(el, lmin, lmax, cfg)
+
+    monkeypatch.setattr(pipeline, "_simular", falso)
+    r = triagem(sintetico, ["Xx", "Cu", "Zz"], saida=tmp_path,
+                cfg=Configuracao(simulador="offline"))
+    assert r["presentes"] == ["Cu"]
+    assert list(r["resumo"]["Elemento"]) == ["Cu", "Xx"]          # ordenado por k_det
+    assert list(r["falhas"]["Elemento"]) == ["Zz"]                # sem dados: não para
+    assert set(r["banco"]["Elemento"]) <= {"Cu", "Desconhecido"}  # só presentes no banco
+    assert (tmp_path / "elementos_nao_testados.csv").exists()
+
+
+def test_cli_triagem(tmp_path, sintetico):
+    pasta = tmp_path / "amostra"
+    pasta.mkdir()
+    escrever_esf(pasta / "0_00.esf", sintetico)
+    assert main(["triagem", str(tmp_path), "-c", "Cu", "Fe", "--simulador", "offline",
+                 "-o", str(tmp_path / "res")]) == 0

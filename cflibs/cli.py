@@ -7,6 +7,8 @@ Exemplos
     cflibs analisar Cobre_amostra.rar --elementos Cu --saida resultados/
     cflibs analisar Cobre_amostra.rar -e Cu Fe --simulador offline --html
     cflibs configuracoes Cobre_amostra.rar
+    cflibs triagem Cobre_amostra.rar                 # testa ~20 elementos
+    cflibs triagem Cobre_amostra.rar -c Cu Fe Ca Na
 """
 from __future__ import annotations
 
@@ -68,6 +70,26 @@ def _cmd_plasma(a) -> int:
     return 0
 
 
+def _cmd_triagem(a) -> int:
+    from .pipeline import CANDIDATOS_PADRAO, Configuracao, triagem
+
+    cfg = Configuracao(tolerancia=a.tolerancia, simulador=a.simulador, Te_eV=a.te)
+    candidatos = a.candidatos or CANDIDATOS_PADRAO
+    print(f"Testando {len(candidatos)} elementos: {' '.join(candidatos)}")
+    r = triagem(a.entrada, candidatos, saida=a.saida, cfg=cfg, banco_existente=a.banco)
+    if not r["resumo"].empty:
+        cols = ["Elemento", "presente", "k_det_alias", "k_rate", "k_sim", "k_shift", "N",
+                "k_det", "status_projeto"]
+        with pd.option_context("display.width", 200, "display.float_format", "{:.3f}".format):
+            print(r["resumo"][cols].to_string(index=False))
+    print(f"Presentes (k_det do ALIAS > 0,5): {', '.join(r['presentes']) or 'nenhum'}")
+    if not r["falhas"].empty:
+        print(f"Não testados (sem dados de simulação): {', '.join(r['falhas']['Elemento'])}. "
+              "Rode com internet uma vez para preencher o cache do NIST.")
+    print(f"Resultados em {a.saida}/")
+    return 0
+
+
 def _cmd_configuracoes(a) -> int:
     from .io import ler_conjunto, resumo_configuracoes
 
@@ -86,13 +108,24 @@ def main(argv=None) -> int:
     pa.add_argument("-o", "--saida", default="resultados")
     pa.add_argument("--banco", help="banco_picos_identificados.csv existente")
     pa.add_argument("--tolerancia", type=float, default=0.2)
-    pa.add_argument("--simulador", choices=["auto", "simlibs", "offline"], default="auto")
+    pa.add_argument("--simulador", choices=["auto", "simlibs", "nist", "offline"], default="auto")
     pa.add_argument("--te", type=float, default=1.0, help="Te da simulação (eV)")
     pa.add_argument("--savgol", type=int, nargs=2, default=[7, 4], metavar=("JANELA", "ORDEM"))
     pa.add_argument("--sem-filtro-fwhm", action="store_true")
     pa.add_argument("--sem-fundo-linear", action="store_true")
     pa.add_argument("--html", action="store_true", help="salva gráficos Plotly em HTML")
     pa.set_defaults(func=_cmd_analisar)
+
+    pt = sub.add_parser("triagem", help="testa automaticamente vários elementos candidatos")
+    pt.add_argument("entrada", help=".rar, pasta com .esf ou arquivo .esf")
+    pt.add_argument("-c", "--candidatos", nargs="+",
+                    help="elementos a testar (padrão: lista de solos/plantas/metais)")
+    pt.add_argument("-o", "--saida", default="resultados")
+    pt.add_argument("--banco", help="banco_picos_identificados.csv existente")
+    pt.add_argument("--tolerancia", type=float, default=0.2)
+    pt.add_argument("--simulador", choices=["auto", "simlibs", "nist", "offline"], default="auto")
+    pt.add_argument("--te", type=float, default=1.0, help="Te da simulação (eV)")
+    pt.set_defaults(func=_cmd_triagem)
 
     pp = sub.add_parser("plasma", help="Fase B: Boltzmann, n_e, McWhirter e composição")
     pp.add_argument("picos", help="picos.csv gerado por 'analisar'")
