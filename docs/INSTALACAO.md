@@ -6,7 +6,7 @@ Funciona em Windows, Linux e macOS. Leva uns 10 minutos na primeira vez.
 
 1. Instale o Python (python.org, marque **"Add python.exe to PATH"**) e baixe o projeto
    (Git ou *Code → Download ZIP*, depois extraia).
-2. Na pasta `windows/`, dê dois cliques em **`instalar.bat`**. Ele cria o ambiente,
+2. Dê dois cliques em **`instalar.bat`** (de dentro da pasta `windows/` do projeto ou de qualquer outra pasta: se ele não achar o projeto ao lado, baixa o CF_LIBS do GitHub para `C:\Users\<você>\CF_LIBS`). Ele cria o ambiente,
    instala tudo e roda os testes. Só precisa fazer isso uma vez.
 3. Para analisar, **arraste o `.rar`** (ou a pasta com os `.esf`) **sobre
    `rodar_triagem.bat`**, ou dê dois cliques nele e cole o caminho. Ele pergunta quais
