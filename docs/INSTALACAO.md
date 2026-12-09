@@ -23,7 +23,7 @@ Os passos abaixo fazem o mesmo pela linha de comando.
 |---|---|---|
 | Python 3.10 ou mais novo | https://www.python.org/downloads/ | No Windows, marque **"Add python.exe to PATH"** na primeira tela do instalador |
 | Git | https://git-scm.com/downloads | Opcional: dá para baixar o ZIP do GitHub (botão *Code → Download ZIP*) |
-| 7-Zip (Windows) | https://www.7-zip.org/ | Só para ler `.rar` direto: depois de instalar, adicione `C:\Program Files\7-Zip` ao PATH. Sem ele, extraia o `.rar` (clique direito → Extrair) e passe a pasta no lugar do arquivo |
+| 7-Zip ou WinRAR (Windows 10) | https://www.7-zip.org/ | Só para ler `.rar` direto. O cflibs acha o 7-Zip e o WinRAR na pasta padrão de instalação; no Windows 11 o `tar` do sistema costuma bastar. Sem ele, extraia o `.rar` (clique direito → Extrair) e passe a pasta no lugar do arquivo |
 
 No Linux: `sudo apt install python3-venv git unrar` (ou `unar`).
 No macOS: `brew install python git unar`.
