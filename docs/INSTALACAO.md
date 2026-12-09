@@ -8,12 +8,19 @@ Funciona em Windows, Linux e macOS. Leva uns 10 minutos na primeira vez.
    (Git ou *Code → Download ZIP*, depois extraia).
 2. Dê dois cliques em **`instalar.bat`** (de dentro da pasta `windows/` do projeto ou de qualquer outra pasta: se ele não achar o projeto ao lado, baixa o CF_LIBS do GitHub para `C:\Users\<você>\CF_LIBS`). Ele cria o ambiente,
    instala tudo e roda os testes. Só precisa fazer isso uma vez.
-3. Para analisar, **arraste o `.rar`** (ou a pasta com os `.esf`) **sobre
+3. Para usar a **interface gráfica**, dê dois cliques em **`abrir_interface.bat`**. O
+   navegador abre o cflibs; na barra lateral, clique em **📁 Pasta** ou **🗜️ Arquivo**
+   para escolher os dados (ou cole o caminho, ou arraste os arquivos para a área de envio),
+   escolha os elementos ou a triagem automática e clique em **Rodar / atualizar análise**.
+   Também dá para arrastar o `.rar` ou a pasta sobre o `.bat`.
+   Se você já tinha instalado a versão anterior, rode **`atualizar.bat`** uma vez: ele
+   baixa o código novo e instala o Streamlit.
+4. Para a triagem sem interface, **arraste o `.rar`** (ou a pasta com os `.esf`) **sobre
    `rodar_triagem.bat`**, ou dê dois cliques nele e cole o caminho. Ele pergunta quais
    elementos testar (Enter = lista padrão de 21), roda a triagem, gera os gráficos HTML
    do elemento mais provável e abre a pasta `resultados\<nome do arquivo>`.
 
-4. Para pegar uma versão nova do código, dê dois cliques em **`atualizar.bat`** (mantém o ambiente e os resultados).
+5. Para pegar uma versão nova do código, dê dois cliques em **`atualizar.bat`** (mantém o ambiente e os resultados).
 
 Os passos abaixo fazem o mesmo pela linha de comando.
 
@@ -57,7 +64,7 @@ pip install -e ".[sim,dev]"
 pytest
 ```
 
-Deve terminar com algo como `38 passed`. Para o teste com os dados reais, defina
+Deve terminar com algo como `47 passed`. Para o teste com os dados reais, defina
 o caminho do arquivo antes (senão ele é só pulado):
 
 ```bash
@@ -68,6 +75,10 @@ export CFLIBS_DADOS_COBRE=~/dados/Cobre_amostra.rar      # Linux / macOS
 ## 4. Use
 
 ```bash
+# interface gráfica (abre no navegador)
+cflibs interface
+cflibs interface C:\dados\Cobre_amostra.rar
+
 # configurações de aquisição gravadas nos .esf
 cflibs configuracoes C:\dados\Cobre_amostra.rar
 
@@ -79,6 +90,10 @@ cflibs triagem C:\dados\Cobre_amostra.rar -c Cu Fe Ca Na Al -o resultados
 
 # análise de um elemento, com gráficos HTML
 cflibs analisar C:\dados\Cobre_amostra.rar -e Cu --html -o resultados
+
+# opções novas: meio do espectro, critério, sem autocalibração, configuração salva
+cflibs analisar C:\dados\Cobre_amostra.rar -e Cu --meio vacuo --criterio alias
+cflibs triagem C:\dados\Cobre_amostra.rar --config resultados\configuracao.json
 
 # Fase B: temperatura, McWhirter e composição
 cflibs plasma resultados\picos.csv -e Cu --ne 1e17 -o resultados

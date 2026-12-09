@@ -69,13 +69,13 @@ def test_triagem_ordena_e_registra_falhas(tmp_path, sintetico, monkeypatch):
 
     real = pipeline._simular
 
-    def falso(el, lmin, lmax, cfg):
+    def falso(el, lmin, lmax, cfg, Te_eV=None):
         if el == "Xx":  # elemento fictício com linhas onde o espectro não tem nada
             x = pd.Series(range(int(lmin) * 100, int(lmax) * 100)) / 100
             lin = pd.DataFrame({"wavelength_nm": [350.0, 450.0], "Aki": [1e8, 1e8],
                                 "gk": [2, 2], "Ek_eV": [3.5, 3.0]})
             return simulation.simular_por_linhas(lin, lmin, lmax)
-        return real(el, lmin, lmax, cfg)
+        return real(el, lmin, lmax, cfg, Te_eV)
 
     monkeypatch.setattr(pipeline, "_simular", falso)
     r = triagem(sintetico, ["Xx", "Cu", "Zz"], saida=tmp_path,

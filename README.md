@@ -23,6 +23,7 @@ Passo a passo para Windows, Linux e macOS: [docs/INSTALACAO.md](docs/INSTALACAO.
 ## Uso rápido
 
 ```bash
+cflibs interface                                # interface gráfica (Streamlit)
 cflibs configuracoes Cobre_amostra.rar          # parâmetros de aquisição dos .esf
 cflibs triagem Cobre_amostra.rar                # testa ~20 elementos automaticamente
 cflibs analisar Cobre_amostra.rar -e Cu --html  # pipeline completo -> resultados/
@@ -32,7 +33,9 @@ cflibs plasma resultados/picos.csv -e Cu --ne 1e17   # Fase B: T, McWhirter, com
 ```python
 from cflibs.pipeline import analisar, Configuracao
 r = analisar("Cobre_amostra.rar", ["Cu"], saida="resultados", cfg=Configuracao())
-r["resumo"]   # k_det do projeto e do ALIAS por elemento
+r["resumo"]       # k_completo, k_det do ALIAS e do projeto, confiança
+r["calibracao"]   # autocalibração da amostra (Δλ, σ_λ, resolução, T)
+r["duvidas"]      # picos que pedem confirmação do operador
 ```
 
 O passo a passo, etapa por etapa, está em `notebooks/exemplo_cflibs.ipynb`.
@@ -46,12 +49,14 @@ O passo a passo, etapa por etapa, está em `notebooks/exemplo_cflibs.ipynb`.
 | `cflibs/peaks.py` | 2ª derivada, FWHM, filtro de largura, Lorentz | `picos.csv` |
 | `cflibs/simulation.py` | simLIBS ou simulação offline por linhas | `simulado_<El>.csv`, `picos_simulados_<El>.csv` |
 | `cflibs/matching.py` | correlação ±0,2 nm, ambiguidades, escala | `correlacao_picos_<El>.csv`, `ambiguos_<El>.csv` |
-| `cflibs/kdet.py` | k_det do ALIAS (critério oficial, > 0,5) e do projeto (diagnóstico, 7 sub-índices) | `resumo_kdet.csv` |
+| `cflibs/kdet.py` | k_completo (padrão: ALIAS + autocalibração), k_det do ALIAS e do projeto | `resumo_kdet.csv` |
+| `cflibs/calibracao.py` | autocalibração por amostra: Δλ(λ), σ_λ, resolução, ruído, T | `calibracao.csv` |
 | `cflibs/database.py` | banco cumulativo | `banco_picos_identificados.csv` |
 | `cflibs/atomic.py` | (Fase B) NIST ASD com cache, vácuo-ar, ionização | cache em `~/.cache/cflibs` |
 | `cflibs/plasma.py` | (Fase B) Boltzmann, Saha-Boltzmann, Stark, McWhirter, composição | `plasma.csv`, `composicao.csv` |
 | `cflibs/plots.py` | gráficos Plotly do notebook | `.html` |
-| `cflibs/pipeline.py`, `cflibs/cli.py` | pipeline único e linha de comando | |
+| `cflibs/pipeline.py`, `cflibs/cli.py` | pipeline em duas passadas, dúvidas e linha de comando | `picos_duvidosos.csv`, `configuracao.json` |
+| `cflibs/app.py` | interface gráfica (Streamlit) | |
 
 `notebooks/CF-LIBS_pipeline_limpo.ipynb` é o notebook de referência (versão limpa);
 `notebooks/arquivo/` guarda os notebooks antigos do Colab, como histórico.

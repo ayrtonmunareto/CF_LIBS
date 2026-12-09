@@ -34,7 +34,19 @@ __all__ = [
     "carregar_linhas",
     "carregar_niveis",
     "IONIZACAO_EV",
+    "MEIOS",
+    "referencia_para_meio",
 ]
+
+#: Meios de medida aceitos para o espectro experimental.
+#:
+#: * ``'misto'`` – convenção do NIST ASD: vácuo abaixo de 200 nm e ar acima
+#:   (a dos espectrômetros comuns, como o ARYELLE); nada é convertido;
+#: * ``'ar'`` – espectro todo em ar. Pela regra do projeto, a conversão só é
+#:   feita acima de 200 nm, então na prática é igual a ``'misto'``;
+#: * ``'vacuo'`` – espectro todo em vácuo: as linhas de referência acima de
+#:   200 nm são levadas de ar para vácuo (Edlén/Birch & Downs).
+MEIOS = ("ar", "vacuo", "misto")
 
 #: Primeira e segunda energias de ionização (eV), NIST ASD.
 IONIZACAO_EV = {
@@ -85,6 +97,29 @@ def ar_para_vacuo(lam_ar_nm, limite_nm: float = 200.0, iteracoes: int = 3):
     lam = lam_ar.copy()
     for _ in range(iteracoes):
         lam = lam + (lam_ar - np.asarray(vacuo_para_ar(lam, limite_nm)))
+    return lam if lam.ndim else float(lam)
+
+
+def referencia_para_meio(lam_ref_nm, meio: str = "ar", limite_nm: float = 200.0):
+    """Leva λ de referência (convenção NIST: ar acima de 200 nm) ao meio do espectro.
+
+    Parameters
+    ----------
+    lam_ref_nm : float or array_like
+        λ do NIST/simLIBS (ar acima de ``limite_nm``, vácuo abaixo).
+    meio : {'ar', 'vacuo', 'misto'}
+        Meio em que o espectro experimental foi calibrado (ver :data:`MEIOS`).
+
+    Returns
+    -------
+    numpy.ndarray or float
+        λ no meio do espectro.
+    """
+    if meio not in MEIOS:
+        raise ValueError(f"meio deve ser um de {MEIOS}, não {meio!r}")
+    if meio == "vacuo":
+        return ar_para_vacuo(lam_ref_nm, limite_nm)
+    lam = np.asarray(lam_ref_nm, float)
     return lam if lam.ndim else float(lam)
 
 

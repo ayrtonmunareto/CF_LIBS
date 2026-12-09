@@ -59,6 +59,7 @@ echo Rodando os testes ...
 ".venv\Scripts\python.exe" -m pytest -q
 echo.
 echo Pronto. O projeto esta em %CD%
-echo Para analisar, arraste o .rar (ou a pasta com os .esf) sobre
+echo Para usar a interface grafica, de dois cliques em "abrir_interface.bat".
+echo Para a triagem sem interface, arraste o .rar (ou a pasta com os .esf) sobre
 echo "rodar_triagem.bat" (pode ficar em qualquer pasta), ou de dois cliques nele.
 pause
