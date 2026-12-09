@@ -13,6 +13,8 @@ Funciona em Windows, Linux e macOS. Leva uns 10 minutos na primeira vez.
    elementos testar (Enter = lista padrão de 21), roda a triagem, gera os gráficos HTML
    do elemento mais provável e abre a pasta `resultados\<nome do arquivo>`.
 
+4. Para pegar uma versão nova do código, dê dois cliques em **`atualizar.bat`** (mantém o ambiente e os resultados).
+
 Os passos abaixo fazem o mesmo pela linha de comando.
 
 ## 1. Instale o que é preciso (uma vez só)
