@@ -1,0 +1,13 @@
+# Níveis baixos de Cu I e Cu II (NIST ASD, arredondados). Lista TRUNCADA, só para testes
+# offline: a função de partição sai subestimada em alguns % a T > 1 eV.
+ion,g,E_eV
+1,2,0.000
+1,6,1.389
+1,4,1.642
+1,2,3.786
+1,4,3.817
+2,1,0.000
+2,7,2.719
+2,5,2.832
+2,3,3.106
+2,5,3.256

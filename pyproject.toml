@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cflibs"
-version = "0.1.1"
+version = "0.3.0"
 description = "Pipeline de análise de espectros DP-LIBS e quantificação CF-LIBS (Embrapa Instrumentação)"
 readme = "README.md"
 license = "GPL-3.0-or-later"
@@ -17,6 +17,7 @@ dependencies = [
     "PyWavelets>=1.4",
     "plotly>=5",
     "rarfile>=4.0",
+    "streamlit>=1.50",
 ]
 
 [project.optional-dependencies]
