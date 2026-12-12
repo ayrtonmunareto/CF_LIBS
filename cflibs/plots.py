@@ -22,6 +22,18 @@ _LAYOUT = dict(template="plotly_white", hovermode="x unified",
                xaxis_title="Comprimento de onda (nm)", yaxis_title="Intensidade (u.a.)")
 
 
+
+def _altura(df):
+    """Altura do marcador no espectro: intensidade bruta se existir.
+
+    Com ``Configuracao.intensidade_liquida`` a coluna ``Intensidade_Exp``
+    guarda a intensidade sem fundo; o marcador precisa da altura bruta
+    para ficar em cima do pico desenhado.
+    """
+    if "Intensidade_Exp_Bruta" in df:
+        return df["Intensidade_Exp_Bruta"].fillna(df["Intensidade_Exp"])
+    return df["Intensidade_Exp"]
+
 def _spikes(fig):
     fig.update_xaxes(showspikes=True, spikecolor="gray", spikethickness=1,
                      spikedash="dash", spikemode="across")
@@ -92,7 +104,7 @@ def figura_inspecao(medias: pd.DataFrame, candidatos: pd.DataFrame, sim_nm: floa
                              line=dict(color="#95a5a6", width=1), name="Espectro"), secondary_y=False)
     if not candidatos.empty:
         fig.add_trace(go.Scatter(
-            x=candidatos["Experimental_nm"], y=candidatos["Intensidade_Exp"], mode="markers+text",
+            x=candidatos["Experimental_nm"], y=_altura(candidatos), mode="markers+text",
             marker=dict(color="#e74c3c", size=8), name="Candidatos",
             text=[f"[{i}] {v:.3f}" for i, v in enumerate(candidatos["Experimental_nm"])],
             textposition="top center"), secondary_y=False)
@@ -168,7 +180,7 @@ def figura_identificacao(medias: pd.DataFrame, resumo: pd.DataFrame, por_element
                                  name=f"{el} teórico", legendgroup=el, hoverinfo="skip"))
         extra = c.get("Compartilhado_com", pd.Series([""] * len(c)))
         fig.add_trace(go.Scatter(
-            x=c["Experimental_nm"], y=c["Intensidade_Exp"], mode="markers", name=el, legendgroup=el,
+            x=c["Experimental_nm"], y=_altura(c), mode="markers", name=el, legendgroup=el,
             marker=dict(color=cor, size=9, symbol="diamond", line=dict(width=1, color="white")),
             customdata=np.column_stack([c["Simulado_nm"], c.get("Delta_nm", c["Erro_Absoluto"]), extra]),
             hovertemplate=(f"<b>{el}</b> %{{x:.3f}} nm<br>teórico %{{customdata[0]:.3f}} nm"
@@ -177,7 +189,7 @@ def figura_identificacao(medias: pd.DataFrame, resumo: pd.DataFrame, por_element
         pend = duvidas[(duvidas["Decisao"] == "pendente") & duvidas["Experimental_nm"].notna()]
         if not pend.empty:
             fig.add_trace(go.Scatter(
-                x=pend["Experimental_nm"], y=pend["Intensidade_Exp"], mode="markers",
+                x=pend["Experimental_nm"], y=_altura(pend), mode="markers",
                 name="Dúvida pendente", text=pend["Elemento"] + ": " + pend["Motivos"],
                 marker=dict(size=16, symbol="circle-open", color="#f1c40f", line=dict(width=3)),
                 hovertemplate="%{text}<extra></extra>"))

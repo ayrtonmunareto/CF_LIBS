@@ -36,7 +36,18 @@ __all__ = [
     "IONIZACAO_EV",
     "MEIOS",
     "referencia_para_meio",
+    "vacuo_para_meio",
+    "meio_da_referencia",
+    "descrever_meios",
+    "LIMITE_VACUO_AR_NM",
+    "LIMITE_AR_VACUO_NM",
 ]
+
+#: Convenção do NIST ASD para os comprimentos de onda tabelados: vácuo abaixo
+#: de 200 nm, ar padrão (15 °C, 101 325 Pa) de 200 a 2000 nm e vácuo de novo
+#: acima de 2000 nm (Kramida et al., NIST ASD, "Wavelengths in air and vacuum").
+LIMITE_VACUO_AR_NM = 200.0
+LIMITE_AR_VACUO_NM = 2000.0
 
 #: Meios de medida aceitos para o espectro experimental.
 #:
@@ -98,6 +109,73 @@ def ar_para_vacuo(lam_ar_nm, limite_nm: float = 200.0, iteracoes: int = 3):
     for _ in range(iteracoes):
         lam = lam + (lam_ar - np.asarray(vacuo_para_ar(lam, limite_nm)))
     return lam if lam.ndim else float(lam)
+
+
+def meio_da_referencia(lam_nm):
+    """Meio em que o NIST tabela cada comprimento de onda: ``'vacuo'`` ou ``'ar'``.
+
+    Vácuo abaixo de :data:`LIMITE_VACUO_AR_NM` (200 nm) e acima de
+    :data:`LIMITE_AR_VACUO_NM` (2000 nm); ar entre os dois.
+    """
+    lam = np.asarray(lam_nm, float)
+    ar = (lam > LIMITE_VACUO_AR_NM) & (lam < LIMITE_AR_VACUO_NM)
+    out = np.where(ar, "ar", "vacuo")
+    return out if out.ndim else str(out)
+
+
+def vacuo_para_meio(lam_vac_nm, meio: str = "ar", limite_nm: float = LIMITE_VACUO_AR_NM):
+    """Leva λ dado **todo em vácuo** (ex.: saída do simLIBS) ao meio do espectro.
+
+    O simLIBS consulta o NIST com ``show_av=3`` ("Vacuum (all wavelengths)"),
+    então devolve vácuo também acima de 200 nm. Para ``meio`` ``'ar'`` ou
+    ``'misto'`` os valores entre 200 e 2000 nm são convertidos para ar
+    (Edlén/Birch & Downs, :func:`vacuo_para_ar`); para ``'vacuo'`` nada muda.
+
+    Parameters
+    ----------
+    lam_vac_nm : float or array_like
+        λ no vácuo (nm).
+    meio : {'ar', 'vacuo', 'misto'}
+        Meio em que o espectro experimental foi calibrado.
+
+    Returns
+    -------
+    numpy.ndarray or float
+    """
+    if meio not in MEIOS:
+        raise ValueError(f"meio deve ser um de {MEIOS}, não {meio!r}")
+    lam = np.asarray(lam_vac_nm, float)
+    if meio == "vacuo":
+        return lam if lam.ndim else float(lam)
+    ar = np.asarray(vacuo_para_ar(lam, limite_nm), float)
+    out = np.where(lam < LIMITE_AR_VACUO_NM, ar, lam)
+    return out if out.ndim else float(out)
+
+
+def descrever_meios(lmin: float, lmax: float, meio: str = "ar") -> dict:
+    """Resumo, para a interface, de onde a referência está em ar e onde em vácuo.
+
+    Returns
+    -------
+    dict
+        ``trecho_vacuo`` e ``trecho_ar`` (tuplas (início, fim) em nm, ou
+        ``None`` se o espectro não passa por esse trecho), ``meio`` e
+        ``correcao_nm`` (diferença vácuo − ar em lmin, no centro e em lmax,
+        só onde há ar).
+    """
+    lo, hi = float(min(lmin, lmax)), float(max(lmin, lmax))
+    a, b = LIMITE_VACUO_AR_NM, LIMITE_AR_VACUO_NM
+    vac = []
+    if lo < a:
+        vac.append((lo, min(hi, a)))
+    if hi > b:
+        vac.append((max(lo, b), hi))
+    ar = (max(lo, a), min(hi, b)) if hi > a and lo < b else None
+    corr = {}
+    if ar is not None:
+        for nome, x in (("inicio", ar[0]), ("centro", 0.5 * (ar[0] + ar[1])), ("fim", ar[1])):
+            corr[nome] = (x, float(ar_para_vacuo(x, limite_nm=a - 1e-6) - x))
+    return {"trecho_vacuo": vac, "trecho_ar": ar, "meio": meio, "correcao_nm": corr}
 
 
 def referencia_para_meio(lam_ref_nm, meio: str = "ar", limite_nm: float = 200.0):

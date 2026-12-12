@@ -20,6 +20,7 @@ import numpy as np
 import pandas as pd
 
 from . import database, io, kdet, matching, peaks, preprocess, simulation
+from .matching import PESOS_AMBIGUIDADE
 
 __all__ = ["Configuracao", "analisar", "triagem", "CANDIDATOS_PADRAO", "analisar_plasma",
            "detectar", "pre_processar", "tabela_duvidas", "resumo_amostra", "CRITERIOS"]
@@ -86,7 +87,13 @@ class Configuracao:
     Te_eV, Ne_cm3 : float
         Condições da simulação na 1ª passada (1 eV, 1e17 cm⁻³).
     meio_espectro : {'ar', 'vacuo', 'misto'}
-        Meio em que o espectro foi calibrado (:data:`atomic.MEIOS`).
+        Meio em que o espectro foi calibrado (:data:`atomic.MEIOS`). As
+        referências são levadas a esse meio: NIST/offline já vêm em ar entre
+        200 e 2000 nm; o simLIBS vem todo em vácuo e é convertido.
+    resolucao_simulacao : int
+        λ/Δλ passado ao simLIBS (10 000 ≈ ARYELLE; o notebook usava 100 000).
+    carga_max_simulacao : int
+        Carga máxima das espécies no simLIBS (1 = I e II, como o ALIAS).
     autocalibrar : bool
         Faz a 2ª passada com a calibração estimada da própria amostra
         (:mod:`cflibs.calibracao`).
@@ -102,7 +109,9 @@ class Configuracao:
     peso_compartilhado : float
         Peso de um pico disputado por dois elementos no k_completo.
     criterio_ambiguidade : str
-        ``'mais_proximo'`` ou ``'mais_intenso'``.
+        ``'mais_proximo'``, ``'mais_intenso'`` ou ``'pontuacao'``
+        (:func:`matching.pontuar_candidatos`). Em todos, um pico explica no
+        máximo uma linha do elemento (atribuição global).
     escolhas : dict
         ``{elemento: {Simulado_nm: escolha}}`` (ver
         :func:`matching.resolver_ambiguidades`). Editado pela interface.
@@ -118,6 +127,16 @@ class Configuracao:
         Linhas críticas para S_C (0,7).
     decisoes_banco : dict
         ``{elemento: {Experimental_nm: 'substituir' | 'manter' | 'ambos'}}``.
+    perfil_instrumento : dict, optional
+        :class:`cflibs.instrumento.PerfilInstrumento` em dicionário. Com ele, a
+        1ª passada já usa o deslocamento e a tolerância do aparelho.
+    intensidade_liquida : bool
+        Compara emissividades com a altura do pico **acima do fundo**
+        (``Intensidade_Liquida``: amplitude da Lorentziana, ou sinal sem fundo)
+        em vez da intensidade bruta com o contínuo. ``False`` reproduz a v0.3.
+    pesos_ambiguidade : dict
+        Pesos do critério ``'pontuacao'`` (ver
+        :data:`cflibs.matching.PESOS_AMBIGUIDADE`).
     """
 
     tolerancia: float = 0.2
@@ -135,6 +154,8 @@ class Configuracao:
     Te_eV: float = 1.0
     Ne_cm3: float = 1e17
     meio_espectro: str = "ar"
+    resolucao_simulacao: int = 10000
+    carga_max_simulacao: int = 1
     autocalibrar: bool = True
     usar_T_calibrada: bool = True
     incerteza_T_max: float = 0.2
@@ -149,6 +170,9 @@ class Configuracao:
     tolerancia_razao: float = 0.2
     limiar_critico: float = 0.7
     decisoes_banco: dict = field(default_factory=dict)
+    perfil_instrumento: dict | None = None
+    intensidade_liquida: bool = True
+    pesos_ambiguidade: dict = field(default_factory=lambda: dict(PESOS_AMBIGUIDADE))
 
     # ---- persistência -------------------------------------------------
     def para_dict(self) -> dict:
@@ -193,13 +217,19 @@ def _simular(elemento: str, lmin: float, lmax: float, cfg: Configuracao,
 
     Te = float(Te_eV if Te_eV is not None else cfg.Te_eV)
     chave = (elemento, round(Te, 3), float(cfg.Ne_cm3), round(lmin, 3), round(lmax, 3),
-             cfg.simulador, cfg.meio_espectro)
+             cfg.simulador, cfg.meio_espectro, int(cfg.resolucao_simulacao), int(cfg.carga_max_simulacao))
     if chave in _CACHE_SIM:
         return _CACHE_SIM[chave].copy()
     sim = _simular_bruto(elemento, lmin, lmax, cfg, Te)
+    meio_sim = sim.attrs.get("meio", "nist")
     sim = sim.copy()
-    sim["wavelength"] = atomic.referencia_para_meio(sim["wavelength"].to_numpy(float),
-                                                    cfg.meio_espectro)
+    lam = sim["wavelength"].to_numpy(float)
+    if meio_sim == "vacuo":          # simLIBS: tudo em vácuo
+        sim["wavelength"] = atomic.vacuo_para_meio(lam, cfg.meio_espectro)
+    else:                            # NIST ASD / tabela offline: ar entre 200 e 2000 nm
+        sim["wavelength"] = atomic.referencia_para_meio(lam, cfg.meio_espectro)
+    sim.attrs["meio_origem"] = meio_sim
+    sim.attrs["meio"] = cfg.meio_espectro
     _CACHE_SIM[chave] = sim
     return sim.copy()
 
@@ -208,7 +238,9 @@ def _simular_bruto(elemento, lmin, lmax, cfg, Te):
     erros = []
     if cfg.simulador in ("auto", "simlibs"):
         try:
-            return simulation.simular_simlibs(elemento, lmin, lmax, Te=Te, Ne=cfg.Ne_cm3)
+            return simulation.simular_simlibs(elemento, lmin, lmax, Te=Te, Ne=cfg.Ne_cm3,
+                                              resolution=int(cfg.resolucao_simulacao),
+                                              max_ion_charge=int(cfg.carga_max_simulacao))
         except Exception as erro:
             if cfg.simulador == "simlibs":
                 raise
@@ -253,7 +285,32 @@ def detectar(medias: pd.DataFrame, filtrado: pd.DataFrame, cfg: Configuracao) ->
     lz["amp_lim"] = (lz.pop("amp_min", 0.5), lz.pop("amp_max", 1.2))
     p = peaks.ajustar_lorentzianas(medias["Wavelength"], medias["Intensidade"], p,
                                    fundo_linear=cfg.fundo_linear, **lz)
+    p["Intensidade_Liquida"] = _intensidade_liquida(p, filtrado)
     return {"picos": p, "n_detectados": n_det, "ruido": ruido}
+
+
+def _intensidade_liquida(p: pd.DataFrame, filtrado: pd.DataFrame) -> np.ndarray:
+    """Altura do pico acima do fundo contínuo.
+
+    ``Intensidade`` é lida no espectro PCHIP sem filtro e inclui o contínuo
+    (no cobre, em mediana 28 % do valor). Para comparar com emissividades
+    (k_sim, escala, pontuação) usamos a amplitude da Lorentziana acima do
+    fundo linear local (``Intensidade_Fit``) e, quando o ajuste não converge,
+    o sinal sem fundo (top-hat + wavelet + SG) no índice do pico. A altura
+    continua preservada: nada é achatado, só o fundo é descontado.
+    """
+    liq = np.full(len(p), np.nan)
+    if "Intensidade_Fit" in p and "Ajuste_OK" in p:
+        ok = p["Ajuste_OK"].fillna(False).to_numpy(bool) & (p["Intensidade_Fit"].to_numpy(float) > 0)
+        liq[ok] = p["Intensidade_Fit"].to_numpy(float)[ok]
+    if "Indice" in p and "Intensidade_Savgol" in filtrado:
+        sg = filtrado["Intensidade_Savgol"].to_numpy(float)
+        idx = np.clip(p["Indice"].to_numpy(int), 0, len(sg) - 1)
+        falta = ~np.isfinite(liq)
+        liq[falta] = sg[idx[falta]]
+    falta = ~np.isfinite(liq) | (liq <= 0)
+    liq[falta] = p["Intensidade"].to_numpy(float)[falta]
+    return liq
 
 
 def _escolhas_efetivas(el: str, cfg: Configuracao, cal=None) -> dict:
@@ -279,9 +336,23 @@ def _avaliar_elemento(el, p, medias, lmin, lmax, cfg, tol=None, Te_eV=None, cal=
         medias = medias.assign(Wavelength=medias["Wavelength"] - cal.deslocamento(medias["Wavelength"]))
     sim = _simular(el, lmin, lmax, cfg, Te_eV)
     psim = simulation.picos_simulados(sim)
+    p_bruto = p
+    if cfg.intensidade_liquida and "Intensidade_Liquida" in p:
+        p = p.assign(Intensidade=p["Intensidade_Liquida"])
+        # escolhas do operador por λ também leem a intensidade sem o contínuo
+        tam = max(3, int(round(cfg.tamanho_tophat / max(cfg.fator_pchip, 1))))
+        medias = medias.assign(Intensidade=preprocess.remover_fundo_tophat(
+            medias["Intensidade"].to_numpy(float), tam))
     pares = matching.correlacionar_picos(psim, p, tol)
+    valida = cal is not None and cal.valida
     corr, amb = matching.resolver_ambiguidades(
-        pares, cfg.criterio_ambiguidade, _escolhas_efetivas(el, cfg, cal), espectro=medias)
+        pares, cfg.criterio_ambiguidade, _escolhas_efetivas(el, cfg, cal), espectro=medias,
+        picos_exp=p, sigma_nm=cal.sigma_nm if valida else None, pesos=cfg.pesos_ambiguidade,
+        fwhm_ref=cal.fwhm_instrumental_nm if valida else None)
+    bruta = dict(zip(p_bruto["Wavelength"].round(6), p_bruto["Intensidade"]))
+    for df in (corr, amb):
+        if not df.empty:
+            df["Intensidade_Exp_Bruta"] = [bruta.get(round(float(w), 6), np.nan) for w in df["Experimental_nm"]]
     escala = matching.ajustar_escala_por_razao(corr, cfg.tolerancia_razao)
     corr["Intensidade_Sim_Ajustada"] = corr["Intensidade_Sim"] * escala["fator"]
     corr["Suspeita_Autoabsorcao"] = corr["Experimental_nm"].isin(escala["suspeitas_autoabsorcao"])
@@ -386,7 +457,9 @@ def tabela_duvidas(resumo: pd.DataFrame, por_elemento: dict, cfg: Configuracao,
                    sigma_nm: float | None, tolerancia: float) -> pd.DataFrame:
     """Picos cuja atribuição merece confirmação do operador.
 
-    Motivos: ``ambíguo`` (mais de um pico candidato, resolvido por regra),
+    Motivos: ``ambíguo`` (mais de um pico candidato, resolvido por regra; no
+    critério ``'pontuacao'`` só entra quando a melhor pontuação é menos de 3×
+    a segunda),
     ``compartilhado`` (o pico também explica linha de outro elemento
     provável), ``autoabsorção`` (razão de linhas fora do esperado),
     ``deslocamento alto`` (|Δλ| > 2,5σ após a calibração) e ``elemento
@@ -408,7 +481,14 @@ def tabela_duvidas(resumo: pd.DataFrame, por_elemento: dict, cfg: Configuracao,
         for _, c in corr.iterrows():
             mot = []
             if round(float(c["Simulado_nm"]), 6) in amb and c.get("Origem") != "operador":
-                mot.append("ambíguo")
+                marg = c.get("Margem", np.nan)
+                if pd.isna(marg):
+                    mot.append("ambíguo")
+                elif marg < 1.5:
+                    mot.append(f"ambíguo (pontuação apertada, {marg:.2f}×)")
+                elif marg < 3.0:
+                    mot.append(f"ambíguo (margem {marg:.1f}×)")
+                # margem ≥ 3: a pontuação separou bem os candidatos
             if c.get("Compartilhado_com", ""):
                 mot.append(f"compartilhado com {c['Compartilhado_com']}")
             if bool(c.get("Suspeita_Autoabsorcao", False)):
@@ -422,6 +502,7 @@ def tabela_duvidas(resumo: pd.DataFrame, por_elemento: dict, cfg: Configuracao,
                                "Experimental_nm": c["Experimental_nm"],
                                "Delta_nm": c["Delta_nm"], "Intensidade_Sim": c["Intensidade_Sim"],
                                "Intensidade_Exp": c["Intensidade_Exp"],
+                               "Intensidade_Exp_Bruta": c.get("Intensidade_Exp_Bruta", c["Intensidade_Exp"]),
                                "Motivos": "; ".join(mot),
                                "Decisao": rev.get(round(float(c["Simulado_nm"]), 6), "pendente")})
         for lam, dec in rev.items():   # linhas já rejeitadas continuam visíveis
@@ -429,10 +510,11 @@ def tabela_duvidas(resumo: pd.DataFrame, por_elemento: dict, cfg: Configuracao,
                                               for x in linhas):
                 linhas.append({"Elemento": el, "Simulado_nm": lam, "Experimental_nm": np.nan,
                                "Delta_nm": np.nan, "Intensidade_Sim": np.nan,
-                               "Intensidade_Exp": np.nan, "Motivos": "rejeitada pelo operador",
+                               "Intensidade_Exp": np.nan, "Intensidade_Exp_Bruta": np.nan,
+                               "Motivos": "rejeitada pelo operador",
                                "Decisao": "rejeitado"})
     cols = ["Elemento", "Simulado_nm", "Experimental_nm", "Delta_nm", "Intensidade_Sim",
-            "Intensidade_Exp", "Motivos", "Decisao"]
+            "Intensidade_Exp", "Intensidade_Exp_Bruta", "Motivos", "Decisao"]
     return pd.DataFrame(linhas, columns=cols)
 
 
@@ -518,10 +600,21 @@ def analisar(
 
     lmin, lmax = float(medias["Wavelength"].min()), float(medias["Wavelength"].max())
     tol, Te = cfg.tolerancia, cfg.Te_eV
+    # perfil do aparelho: a 1ª passada já começa corrigida e com tolerância justa
+    perfil, cal_perfil = None, None
+    if cfg.perfil_instrumento:
+        from .instrumento import PerfilInstrumento
+
+        perfil = PerfilInstrumento.de_dict(cfg.perfil_instrumento)
+        if perfil.valido:
+            cal_perfil = perfil.como_calibracao()
+            tol = float(min(cfg.tolerancia, perfil.tolerancia(0.5 * (lmin + lmax))))
+    p1 = calib.aplicar_calibracao(p, cal_perfil) if cal_perfil is not None else p
     resumo, por_elemento, falhas = _avaliar_todos(
-        elementos, p, medias, lmin, lmax, cfg, tol, Te, ruido, None, ignorar_falhas)
+        elementos, p1, medias, lmin, lmax, cfg, tol, Te, ruido,
+        cal_perfil.sigma_nm if cal_perfil is not None else None, ignorar_falhas, cal_perfil)
     resumo1, cal = resumo.copy(), None
-    p_final = p.assign(Wavelength_bruto=p["Wavelength"])
+    p_final = p1 if cal_perfil is not None else p.assign(Wavelength_bruto=p["Wavelength"])
 
     if cfg.autocalibrar and not resumo.empty:
         refs = resumo.loc[resumo["presente_alias"], "Elemento"].tolist()
@@ -579,7 +672,7 @@ def analisar(
             "picos": p_final, "banco": banco, "resumo": resumo, "resumo_passada1": resumo1,
             "por_elemento": por_elemento, "falhas": falhas, "calibracao": cal,
             "duvidas": duvidas, "tolerancia_usada": tol, "Te_usada": Te, "ruido": ruido,
-            "n_detectados": dt["n_detectados"]}
+            "n_detectados": dt["n_detectados"], "perfil": perfil}
 
 
 def resumo_amostra(r: dict) -> pd.DataFrame:

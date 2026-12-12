@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<title>cflibs: como funciona (v0.3.0)</title>
+<title>cflibs: como funciona (v0.4.0)</title>
 <style>
 @page { size: A4; margin: 20mm 18mm 20mm 18mm; }
 body { font-family: "DejaVu Serif", Georgia, serif; font-size: 10.3pt; line-height: 1.45; color: #1d1d1d; }
@@ -38,7 +38,7 @@ li { margin: 1.5pt 0; }
 <h1>cflibs: como funciona</h1>
 <div class="sub">Pipeline DP-LIBS / CF-LIBS em Python, Fase A (consolidação em pacote)<br>
 Embrapa Instrumentação, Laboratório de Óptica (São Carlos-SP) · Autor: Ayrton (ICMC/USP) · Supervisor: Dr. Paulino Ribeiro Villas Boas<br>
-Versão do pacote 0.3.0 · 9 de dezembro de 2026 (interface gráfica, autocalibração e k<sub>det</sub> completo; seção 12) · branch <span class="mono">claude/project-thread-k4sjsj</span> do repositório <span class="mono">CF_LIBS</span></div>
+Versão do pacote 0.4.0 · 12 de dezembro de 2026 (meios, idioma, perfil do aparelho e pontuação de ambiguidades; seção 13) · branch <span class="mono">claude/project-thread-k4sjsj</span> do repositório <span class="mono">CF_LIBS</span></div>
 </div>
 
 <h2>1. Resumo</h2>
@@ -319,6 +319,43 @@ pytest</pre>
 <p>A pasta de saída agora também recebe <span class="mono">calibracao.csv</span>, <span class="mono">picos_duvidosos.csv</span>, <span class="mono">resumo_kdet_passada1.csv</span> e <span class="mono">configuracao.json</span>. O <span class="mono">resumo_kdet.csv</span> ganhou as colunas k<sub>completo</sub>, confiança e os termos do novo critério. São 47 testes, entre eles: recuperação de um deslocamento linear sintético, conversão de meio, penalidades de acaso e de interferência, ida e volta da configuração em JSON, rejeição de linha e descarte de elemento pelo operador, e um teste da interface com o <span class="mono">AppTest</span> do Streamlit.</p>
 <div class="alerta"><b>Ainda não testado aqui:</b> a janela de seleção de pasta (precisa do Windows com o app rodando localmente), o download do NIST e o simLIBS (bloqueados neste ambiente). A autocalibração com vários elementos depende desses dados; com a tabela offline, só o Cu serve de referência.</div>
 
+<h2 class="pb">13. Versão 0.4.0: meios, idioma, perfil do aparelho e pontuação de ambiguidades</h2>
+<p>Atualização de 12/12/2026. As seções anteriores continuam valendo; esta lista o que foi acrescentado ou corrigido.</p>
+
+<h3>13.1 Vácuo e ar no modo misto</h3>
+<p>O NIST dá comprimentos de onda no vácuo abaixo de 200 nm, no ar entre 200 e 2000 nm e no vácuo acima de 2000 nm. A aba Amostra mostra, para a faixa do espectro carregado, qual trecho está em cada meio e quanto vale a diferença vácuo − ar no início, no meio e no fim (Edlén 1966; Birch e Downs 1993). O gráfico de identificação marca 200 nm com uma linha vertical e a tabela de linhas ganhou a coluna <span class="mono">Meio_ref</span>.</p>
+<p><b>Correção importante:</b> o simLIBS 2.0.3 devolve os comprimentos de onda no vácuo (a consulta ao NIST usa <span class="mono">show_av=3</span>). Isso foi confirmado no Testes_3: Cu 324,90 simulado contra 324,787 experimental. O pipeline agora converte a simulação para o meio escolhido (<span class="mono">atomic.vacuo_para_meio</span>), o que tira um deslocamento sistemático de cerca de 0,09 nm em 324 nm.</p>
+
+<h3>13.2 Idioma</h3>
+<p>O seletor no topo da barra lateral troca a interface entre português e inglês, incluindo os títulos de colunas e os textos dos gráficos (<span class="mono">cflibs/i18n.py</span>). Os arquivos CSV continuam com os nomes de colunas em português, para não quebrar o fluxo de dados.</p>
+
+<h3>13.3 Perfil do aparelho (margem de erro em relação ao NIST)</h3>
+<p>Cada aparelho tem um deslocamento sistemático Δλ(λ) e uma dispersão própria. Um <i>perfil</i> (<span class="mono">cflibs/instrumento.py</span>) junta as autocalibrações de amostras de referência (cobre, lâmpada Hg-Ar etc.) e guarda: Δλ(λ) médio ponderado pelo número de linhas, σ<sub>dentro</sub> (RMS das dispersões de cada calibração), σ<sub>entre</sub> (variação de Δλ entre dias) e a resolução mediana. A tolerância de casamento passa a ser</p>
+<p class="mono">tol(λ) = max( k · √(σ<sub>dentro</sub>² + σ<sub>entre</sub>²), λ / (2·R) ), limitada a [0,02; 0,2] nm, com k = 3.</p>
+<p>O perfil corrige já a primeira passada, antes mesmo da autocalibração da amostra. Na aba Calibração dá para criar o perfil com a amostra atual, acrescentar amostras e baixar o arquivo JSON; na barra lateral, carregar um perfil salvo. A interface avisa quando a calibração da amostra discorda do perfil em mais de 3σ.</p>
+
+<h3>13.4 Pontuação de ambiguidades (nova opção <span class="mono">pontuacao</span>)</h3>
+<p>Quando uma linha teórica tem mais de um pico candidato, cada candidato recebe uma nota entre 0 e 1, a média geométrica ponderada de quatro sub-notas:</p>
+<table>
+<tr><th>Sub-nota</th><th>Fórmula</th><th>Ideia</th></tr>
+<tr><td>S<sub>pos</sub></td><td>exp(−(Δ − Δ<sub>el</sub>)²/(2σ²))</td><td>Δ<sub>el</sub> é a mediana ponderada dos deslocamentos das linhas sem ambiguidade do mesmo elemento: o pico certo se desloca como os outros do mesmo material.</td></tr>
+<tr><td>S<sub>int</sub></td><td>exp(−ln²(I<sub>exp</sub>/(f·I<sub>sim</sub>))/(2 ln²3))</td><td>f é a razão mediana exp/sim das linhas sem ambiguidade; um fator 3 vale 1σ.</td></tr>
+<tr><td>S<sub>larg</sub></td><td>exp(−ln²(FWHM/FWHM<sub>inst</sub>)/(2 ln²2))</td><td>linha mais larga que o instrumento sugere sobreposição.</td></tr>
+<tr><td>S<sub>snr</sub></td><td>1/(1 + e<sup>−(SNR−3)</sup>)</td><td>candidatos no ruído perdem peso.</td></tr>
+</table>
+<p>Os pesos padrão são 1; 1; 0,5; 0,5 e podem ser mudados na aba Amostra. A coluna <span class="mono">Margem</span> é a razão entre a melhor e a segunda nota; abaixo de 3 a linha continua na lista de dúvidas. A ideia segue o casamento por posição e intensidade do ALIAS (Noël et al. 2025), com o deslocamento comum do elemento usado como referência.</p>
+<p>Nos três critérios (mais próximo, mais intenso e pontuação), a atribuição agora é <b>um-para-um</b> (algoritmo húngaro, Kuhn 1955): um pico experimental não explica mais duas linhas teóricas do mesmo elemento.</p>
+
+<h3>13.5 Falhas corrigidas</h3>
+<ul>
+<li>Simulação simLIBS em vácuo comparada com espectro no ar (seção 13.1).</li>
+<li>simLIBS interpolado numa grade de 0,1 nm: agora usa o espectro bruto, com resolução 10 000 e só íons I e II por padrão (antes eram até IV).</li>
+<li>Distância mínima entre picos simulados fixa em 11 pontos: agora em nm (0,02 nm).</li>
+<li>Um mesmo pico casava com duas linhas e inflava o k<sub>det</sub> (seção 13.4).</li>
+<li>k<sub>shift</sub> do ALIAS ficava negativo quando o erro passava da tolerância: agora é limitado a [0, 1].</li>
+<li>As intensidades experimentais incluíam o contínuo (cerca de 28 % no cobre): o casamento usa agora a intensidade líquida (ajuste Lorentziano ou espectro filtrado); o gráfico continua mostrando a altura bruta.</li>
+</ul>
+
 <h2>Referências</h2>
 <ol class="small">
 <li>Aragón C., Aguilera J. A. Characterization of laser induced plasmas by optical emission spectroscopy: A review of experiments and methods. <i>Spectrochim. Acta B</i> 63 (2008) 893–916.</li>
@@ -334,6 +371,7 @@ pytest</pre>
 <li>Griem H. R. <i>Spectral Line Broadening by Plasmas</i>. Academic Press, 1974.</li>
 <li>Konjević N. Plasma broadening and shifting of non-hydrogenic spectral lines: present status and applications. <i>Phys. Rep.</i> 316 (1999) 339–401.</li>
 <li>Kramida A., Ralchenko Yu., Reader J., NIST ASD Team. <i>NIST Atomic Spectra Database</i>. National Institute of Standards and Technology.</li>
+<li>Kuhn H. W. The Hungarian method for the assignment problem. <i>Naval Res. Logist. Q.</i> 2 (1955) 83–97.</li>
 <li>McWhirter R. W. P. Spectral intensities. In: Huddlestone R. H., Leonard S. L. (eds.), <i>Plasma Diagnostic Techniques</i>. Academic Press, 1965, 201–264.</li>
 <li>Noël C., Neoričić L., Alvarez-Llamas C., Cugerone A., Fabre C., Duponchel L., Motto-Ros V. Automated line identification for atomic spectroscopy (ALIAS): Application to LIBS imaging data processing. <i>Spectrochim. Acta B</i> 231 (2025) 107255.</li>
 <li>Olivero J. J., Longbothum R. L. Empirical fits to the Voigt line width: a brief review. <i>J. Quant. Spectrosc. Radiat. Transfer</i> 17 (1977) 233–236.</li>
