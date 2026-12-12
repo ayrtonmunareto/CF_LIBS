@@ -117,32 +117,61 @@ def _iterar_esf(caminho) -> Iterable[tuple[str, str, bytes]]:
     try:
         yield from _iterar_rar(caminho)
     except Exception as erro:  # rarfile ausente, sem backend ou backend bsdtar falho
-        import shutil
         import subprocess
         import tempfile
 
-        comandos = [("unrar", ["x", "-o+", "-inul"]), ("unar", ["-q", "-f", "-o"]),
-                    ("bsdtar", ["-xf"]), ("7z", ["x", "-y"])]
-        for nome, args in comandos:
-            exe = shutil.which(nome)
-            if not exe:
-                continue
+        for nome, exe in _extratores():
             with tempfile.TemporaryDirectory() as tmp:
                 if nome == "unrar":
-                    cmd = [exe, *args, str(caminho), tmp + os.sep]
+                    cmd = [exe, "x", "-o+", "-inul", str(caminho), tmp + os.sep]
                 elif nome == "unar":
-                    cmd = [exe, *args, tmp, str(caminho)]
-                elif nome == "bsdtar":
-                    cmd = [exe, *args, str(caminho), "-C", tmp]
-                else:
-                    cmd = [exe, *args, f"-o{tmp}", str(caminho)]
-                if subprocess.run(cmd, capture_output=True).returncode == 0:
+                    cmd = [exe, "-q", "-f", "-o", tmp, str(caminho)]
+                elif nome == "tar":
+                    cmd = [exe, "-xf", str(caminho), "-C", tmp]
+                else:  # 7z
+                    cmd = [exe, "x", "-y", f"-o{tmp}", str(caminho)]
+                try:
+                    ok = subprocess.run(cmd, capture_output=True).returncode == 0
+                except OSError:
+                    ok = False
+                if ok and any(Path(tmp).rglob("*.esf")):
                     yield from _iterar_esf(tmp)
                     return
         raise RuntimeError(
-            f"Não foi possível abrir {caminho}: instale 'unrar' (ou 'unar'/'bsdtar') "
-            "ou extraia o .rar e passe a pasta."
+            f"Não foi possível abrir {caminho}: nenhum extrator de .rar funcionou. "
+            "Instale o 7-Zip (https://www.7-zip.org) ou o WinRAR, ou extraia o .rar "
+            "(clique direito > Extrair) e passe a pasta no lugar do arquivo."
         ) from erro
+
+
+def _extratores() -> list[tuple[str, str]]:
+    """Extratores de .rar disponíveis: PATH e locais de instalação comuns no Windows.
+
+    No Windows 11 o ``tar.exe`` do sistema (libarchive) já extrai .rar; no
+    Windows 10 ele não suporta RAR, e entram o 7-Zip ou o WinRAR.
+    """
+    import shutil
+
+    achados = []
+    for nome, exes in [("unrar", ["unrar", "UnRAR"]), ("unar", ["unar"]),
+                       ("7z", ["7z", "7za"]), ("tar", ["bsdtar", "tar"])]:
+        for e in exes:
+            caminho = shutil.which(e)
+            if caminho:
+                achados.append((nome, caminho))
+                break
+    if os.name == "nt":
+        for base in filter(None, [os.environ.get("ProgramFiles"),
+                                  os.environ.get("ProgramFiles(x86)"),
+                                  os.environ.get("ProgramW6432")]):
+            for nome, rel in [("unrar", r"WinRAR\UnRAR.exe"), ("7z", r"7-Zip\7z.exe")]:
+                p = Path(base) / rel
+                if p.exists() and (nome, str(p)) not in achados:
+                    achados.append((nome, str(p)))
+        tar_sis = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "tar.exe"
+        if tar_sis.exists() and not any(n == "tar" for n, _ in achados):
+            achados.append(("tar", str(tar_sis)))
+    return achados
 
 
 def _iterar_rar(caminho: Path):

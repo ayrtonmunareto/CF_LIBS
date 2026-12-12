@@ -5,6 +5,13 @@ Duas versões convivem aqui:
 * :func:`kdet_alias` – **critério oficial de presença** (decisão de 07/12/2026):
   a definição original do ALIAS (Noël et al., 2025, Spectrochim. Acta B 231,
   107255, eqs. 3 a 6) com k_sim, k_rate, k_shift e limiar C_th = 0,5.
+* :func:`kdet_completo` – extensão do ALIAS (dez/2026) que usa a
+  autocalibração da amostra: só cobra linhas detectáveis acima do ruído,
+  desconta casamentos ao acaso, usa σ_λ medido na amostra, ignora linhas
+  com suspeita de autoabsorção na forma do espectro, inclui a ordem das
+  intensidades (Spearman) e penaliza picos disputados por outro elemento.
+  É o critério de presença padrão da interface; os outros dois continuam
+  calculados e exibidos.
 * :func:`kdet_projeto` – **diagnóstico complementar**: o k_det do notebook
   (célula ``calcular_certeza_material``) com sete sub-índices (S_λ, S_I, S_A,
   S_H, S_C, S_D, S_W).
@@ -14,7 +21,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-__all__ = ["kdet_projeto", "kdet_alias", "classificar", "PESOS_PADRAO", "PESOS_NOTEBOOK"]
+__all__ = ["kdet_projeto", "kdet_alias", "kdet_completo", "classificar", "classificar_confianca",
+           "PESOS_PADRAO", "PESOS_NOTEBOOK"]
 
 #: Pesos do notebook (0,15/0,15/0,15/0,20/0,15/0,20) multiplicados por 0,9
 #: para abrir espaço ao S_W com 0,10 (decisão de 07/12/2026). Soma = 1.
@@ -198,8 +206,167 @@ def kdet_alias(
     inten = correlacao["Intensidade_Exp"].to_numpy(float)
     k_sim = float(eps @ inten / (np.linalg.norm(eps) * np.linalg.norm(inten)))
     k_rate = float(eps.sum() / vis["intensity"].sum())
-    shift = 1 - correlacao["Erro_Absoluto"].to_numpy(float) / delta_lambda
+    # Escolhas manuais fora da janela davam k_shift negativo: limita a [0, 1].
+    shift = np.clip(1 - correlacao["Erro_Absoluto"].to_numpy(float) / delta_lambda, 0.0, 1.0)
     k_shift = float(np.average(shift, weights=eps)) if eps.sum() > 0 else float(shift.mean())
     k = k_rate * (k_shift / n + (n - 1) / n * k_sim)
     return {"k_sim": k_sim, "k_rate": k_rate, "k_shift": k_shift,
             "k_det_alias": float(k), "presente": bool(k > limiar), "N": n}
+
+
+def classificar_confianca(k: float, n: int, forte_encontrada: bool, limiar: float = 0.5) -> str:
+    """Nível de confiança da identificação (``'alta'``, ``'media'``, ``'baixa'``, ``'ausente'``).
+
+    * alta: k ≥ 0,7, pelo menos 3 linhas e a linha mais forte prevista encontrada;
+    * media: k ≥ ``limiar``;
+    * baixa: ``limiar`` − 0,2 ≤ k < ``limiar`` (elemento duvidoso, pede confirmação);
+    * ausente: abaixo disso.
+    """
+    if k >= 0.7 and n >= 3 and forte_encontrada:
+        return "alta"
+    if k >= limiar:
+        return "media"
+    if k >= limiar - 0.2:
+        return "baixa"
+    return "ausente"
+
+
+def kdet_completo(
+    correlacao: pd.DataFrame,
+    picos_sim: pd.DataFrame,
+    picos_exp: pd.DataFrame,
+    janela: tuple[float, float],
+    tolerancia: float = 0.2,
+    sigma_lambda: float | None = None,
+    ruido: float | None = None,
+    fator_escala: float | None = None,
+    compartilhados=None,
+    peso_compartilhado: float = 0.5,
+    limiar: float = 0.5,
+    n_sigma_deteccao: float = 3.0,
+) -> dict:
+    """k_det completo: ALIAS (eq. 6) com as correções da autocalibração.
+
+    ``k = k_rate* · k_int · (k_shift*/N + (N−1)/N · (k_sim* + k_rank)/2)``
+
+    * ``k_rate*`` – como a eq. 4 do ALIAS (Noël et al., 2025), mas só sobre
+      as linhas **detectáveis**: intensidade prevista
+      ``fator_escala·ε`` ≥ ``n_sigma_deteccao``·ruído (critério 3σ de
+      detecção, IUPAC). Em seguida é corrigido pela chance de um casamento
+      ao acaso, ``p₀ = 1 − exp(−ρ·2Δλ)`` (ρ = picos experimentais por nm,
+      processo de Poisson), na forma do κ de Cohen (1960):
+      ``(k_rate − p₀)/(1 − p₀)``;
+    * ``k_shift*`` – média ponderada por ε de ``exp(−Δ²/2σ²)`` (gaussiana)
+      com σ = incerteza de posição medida na autocalibração (piso Δλ/4); a
+      versão linear do ALIAS trata 0,01 e 0,1 nm quase igual quando Δλ = 0,2;
+    * ``k_sim*`` – cosseno da eq. 3 sem as linhas com suspeita de
+      autoabsorção (achatadas pelo plasma, distorcem a forma);
+    * ``k_rank`` – correlação de Spearman entre ε e I_exp (ordem das linhas,
+      robusta a erro de resposta espectral), truncada em 0;
+    * ``k_int`` – ``1 − (1 − peso_compartilhado)·f``, com f a fração de ε em
+      picos também atribuídos a outro elemento provável (interferência).
+
+    Parameters
+    ----------
+    correlacao : pandas.DataFrame
+        ``correlacao_picos.csv`` (com ``Suspeita_Autoabsorcao`` se houver).
+    picos_sim : pandas.DataFrame
+        Linhas teóricas (``wavelength``, ``intensity``).
+    picos_exp : pandas.DataFrame
+        ``picos.csv`` (para a densidade de picos).
+    janela : (float, float)
+        Faixa espectral medida (nm).
+    tolerancia : float
+        Δλ de casamento usado (nm).
+    sigma_lambda : float, optional
+        Incerteza de posição da autocalibração (nm).
+    ruido : float, optional
+        Ruído da linha de base (mesma escala de ``Intensidade_Exp``).
+    fator_escala : float, optional
+        I_exp/ε (ajuste por razão de linhas). Se ausente, usa a mediana de
+        I_exp/ε das linhas casadas sem autoabsorção.
+    compartilhados : iterable of float, optional
+        ``Experimental_nm`` dos picos disputados com outros elementos.
+    limiar : float, default 0.5
+        Limiar de presença (C_th do ALIAS).
+
+    Returns
+    -------
+    dict
+        ``k_completo``, ``presente_completo``, ``confianca`` e os termos.
+    """
+    vazio = {"k_completo": 0.0, "presente_completo": False, "confianca": "ausente",
+             "k_rate_det": 0.0, "p_acaso": np.nan, "k_shift_g": 0.0, "k_sim_sa": 0.0,
+             "k_rank": 0.0, "k_int": 1.0, "N_detectaveis": 0, "N_casadas": 0,
+             "forte_encontrada": False}
+    vis = picos_sim[(picos_sim["wavelength"] >= janela[0]) & (picos_sim["wavelength"] <= janela[1])]
+    c = correlacao.copy()
+    n = len(c)
+    if n == 0 or vis.empty:
+        return vazio
+    eps_c = c["Intensidade_Sim"].to_numpy(float)
+    i_c = c["Intensidade_Exp"].to_numpy(float)
+    sus = (c["Suspeita_Autoabsorcao"].to_numpy(bool) if "Suspeita_Autoabsorcao" in c
+           else np.zeros(n, bool))
+    boas = ~sus if (~sus).sum() >= 1 else np.ones(n, bool)
+
+    # intensidade prevista -> linhas detectáveis
+    if not fator_escala or not np.isfinite(fator_escala) or fator_escala <= 0:
+        r = i_c[boas] / np.clip(eps_c[boas], 1e-12, None)
+        fator_escala = float(np.median(r)) if len(r) else np.nan
+    eps_v = vis["intensity"].to_numpy(float)
+    if ruido and np.isfinite(ruido) and np.isfinite(fator_escala):
+        det = fator_escala * eps_v >= n_sigma_deteccao * ruido
+        if not det.any():
+            det = eps_v >= eps_v.max()
+    else:
+        det = np.ones(len(eps_v), bool)
+    lam_v = vis["wavelength"].to_numpy(float)
+    lam_det = lam_v[det]
+    casada_det = np.isin(np.round(c["Simulado_nm"].to_numpy(float), 6), np.round(lam_det, 6))
+    k_rate = float(eps_c[casada_det].sum() / eps_v[det].sum()) if eps_v[det].sum() > 0 else 0.0
+    k_rate = min(k_rate, 1.0)
+    # chance de casar ao acaso (Poisson)
+    largura = max(janela[1] - janela[0], 1e-9)
+    rho = len(picos_exp) / largura
+    p0 = float(1 - np.exp(-rho * 2 * tolerancia))
+    k_rate_c = max(0.0, (k_rate - p0) / (1 - p0)) if p0 < 1 else 0.0
+    forte = float(lam_v[np.argmax(eps_v)])
+    forte_ok = bool(np.any(np.abs(c["Simulado_nm"].to_numpy(float) - forte) <= 1e-6))
+
+    # posição (gaussiana)
+    sig = max(sigma_lambda if sigma_lambda and np.isfinite(sigma_lambda) else tolerancia / 2,
+              tolerancia / 4)
+    d = (c["Experimental_nm"] - c["Simulado_nm"]).to_numpy(float)
+    g = np.exp(-0.5 * (d / sig) ** 2)
+    k_shift = float(np.average(g, weights=eps_c)) if eps_c.sum() > 0 else float(g.mean())
+
+    # forma (sem autoabsorção)
+    e_b, i_b = eps_c[boas], i_c[boas]
+    nb = np.linalg.norm(e_b) * np.linalg.norm(i_b)
+    k_sim = float(e_b @ i_b / nb) if nb > 0 else 0.0
+    if boas.sum() >= 3:
+        from scipy.stats import spearmanr
+
+        rho_s = spearmanr(e_b, i_b).statistic
+        k_rank = 0.0 if not np.isfinite(rho_s) else max(0.0, float(rho_s))
+    else:
+        k_rank = k_sim
+
+    # interferência
+    k_int = 1.0
+    if compartilhados is not None and len(compartilhados):
+        comp = np.isin(np.round(c["Experimental_nm"].to_numpy(float), 6),
+                       np.round(np.asarray(list(compartilhados), float), 6))
+        f = float(eps_c[comp].sum() / eps_c.sum()) if eps_c.sum() > 0 else 0.0
+        k_int = 1 - (1 - peso_compartilhado) * f
+
+    forma = 0.5 * (k_sim + k_rank)
+    k = k_rate_c * k_int * (k_shift / n + (n - 1) / n * forma)
+    k = float(np.clip(k, 0, 1))
+    return {"k_completo": k, "presente_completo": bool(k >= limiar),
+            "confianca": classificar_confianca(k, n, forte_ok, limiar),
+            "k_rate_det": k_rate_c, "k_rate_bruto": k_rate, "p_acaso": p0,
+            "k_shift_g": k_shift, "k_sim_sa": k_sim, "k_rank": k_rank, "k_int": k_int,
+            "N_detectaveis": int(det.sum()), "N_casadas": n, "forte_encontrada": forte_ok,
+            "sigma_usado_nm": sig, "fator_escala_usado": fator_escala}

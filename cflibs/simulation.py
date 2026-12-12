@@ -27,6 +27,7 @@ __all__ = [
     "simular_simlibs",
     "simular_por_linhas",
     "carregar_linhas_exemplo",
+    "simular_nist",
     "picos_simulados",
 ]
 
@@ -39,11 +40,28 @@ def simular_simlibs(
     upper_w: float = 800,
     Te: float = 1.0,
     Ne: float = 1e17,
-    resolution: int = 100000,
-    max_ion_charge: int = 3,
+    resolution: int = 10000,
+    max_ion_charge: int = 1,
     webscraping: str = "static",
+    espectro_bruto: bool = True,
 ) -> pd.DataFrame:
-    """Espectro de um elemento a 100 % pelo simLIBS (parâmetros do notebook).
+    """Espectro de um elemento a 100 % pelo simLIBS.
+
+    Três cuidados (verificados no código do simLIBS 2.0.3 e nos dados de
+    ``Testes_3.ipynb``, dez/2026):
+
+    * **meio**: o simLIBS consulta o NIST com ``show_av=3`` ("Vacuum (all
+      wavelengths)"), então os comprimentos de onda saem **todos em vácuo**,
+      inclusive acima de 200 nm (Cu I 324,754 nm no ar aparece em
+      324,848 nm). A coluna ``attrs['meio']`` do resultado vale ``'vacuo'``
+      e :func:`cflibs.pipeline._simular` converte para o meio do espectro;
+    * **grade**: ``get_interpolated_spectrum()`` reamostra numa grade fixa de
+      0,1 nm por spline cúbica, o que arredonda as posições em ±0,05 nm e
+      apaga linhas mais estreitas que a grade. Por padrão usamos o espectro
+      bruto do NIST (``get_raw_spectrum()``);
+    * **ionização**: ``max_ion_charge`` é a carga máxima (0 = neutro), então 1
+      inclui só as espécies I e II, como o ALIAS (Noël et al., 2025). O
+      notebook usava 3 (até Cu IV).
 
     Parameters
     ----------
@@ -55,13 +73,18 @@ def simular_simlibs(
         Temperatura eletrônica em eV.
     Ne : float, default 1e17
         Densidade eletrônica em cm⁻³.
-    resolution : int, default 100000
-        Poder de resolução λ/Δλ.
+    resolution : int, default 10000
+        Poder de resolução λ/Δλ da simulação. Use o do espectrômetro (o
+        ARYELLE do cobre mediu ~10 600); o notebook usava 100 000.
+    max_ion_charge : int, default 1
+        Carga máxima das espécies simuladas (1 = I e II).
+    espectro_bruto : bool, default True
+        ``False`` volta ao espectro interpolado em 0,1 nm (comportamento antigo).
 
     Returns
     -------
     pandas.DataFrame
-        Colunas ``wavelength`` e ``intensity`` (formato de ``simulado.csv``).
+        Colunas ``wavelength`` (vácuo) e ``intensity``.
 
     Raises
     ------
@@ -75,10 +98,13 @@ def simular_simlibs(
         resolution=resolution, low_w=low_w, upper_w=upper_w,
         max_ion_charge=max_ion_charge, webscraping=webscraping,
     )
-    df = libs.get_interpolated_spectrum()
-    if not isinstance(df, pd.DataFrame):
-        df = pd.DataFrame(df)
-    return df.rename(columns=str.lower)[["wavelength", "intensity"]]
+    df = libs.get_raw_spectrum() if espectro_bruto else libs.get_interpolated_spectrum()
+    if not isinstance(df, pd.DataFrame) or len(df) < 10:
+        df = libs.get_interpolated_spectrum()
+    df = pd.DataFrame(df).rename(columns=str.lower)[["wavelength", "intensity"]].astype(float)
+    df = df.sort_values("wavelength").drop_duplicates("wavelength").reset_index(drop=True)
+    df.attrs["meio"] = "vacuo"
+    return df
 
 
 def carregar_linhas_exemplo(elemento: str = "Cu") -> pd.DataFrame:
@@ -137,12 +163,68 @@ def simular_por_linhas(
     return pd.DataFrame({"wavelength": x, "intensity": y})
 
 
-def picos_simulados(simulado: pd.DataFrame, ajustar: bool = True) -> pd.DataFrame:
+def simular_nist(
+    elemento: str,
+    low_w: float,
+    upper_w: float,
+    Te_eV: float = 1.0,
+    Ne_cm3: float = 1e17,
+    fwhm_nm: float = 0.05,
+    passo_nm: float = 0.005,
+) -> pd.DataFrame:
+    """Espectro LTE de um elemento (neutro + 1x ionizado) com dados do NIST ASD.
+
+    Alternativa ao simLIBS que usa o cache local de :mod:`cflibs.atomic`
+    (baixa do NIST só na primeira vez). Cada espécie s contribui com
+    ``f_s/U_s(T) · g_k A_ki/λ · exp(−E_k/T)``, com f_s a fração de Saha
+    (Ciucci et al., 1999; Tognoni et al., 2010).
+
+    Returns
+    -------
+    pandas.DataFrame
+        ``wavelength`` e ``intensity`` (máximo normalizado a 1).
+    """
+    from . import atomic, plasma
+
+    linhas = atomic.carregar_linhas(elemento, low_w, upper_w, max_ion=2)
+    E_ion = atomic.IONIZACAO_EV.get(elemento)
+    U, frac = {}, {1: 1.0, 2: 0.0}
+    try:
+        for i in (1, 2):
+            U[i] = plasma.funcao_particao(atomic.carregar_niveis(elemento, i), Te_eV,
+                                          E_ion[i - 1] if E_ion else None)
+        r = plasma.razao_saha(Te_eV, Ne_cm3, U[1], U[2], E_ion[0]) if E_ion else 0.0
+        frac = {1: 1 / (1 + r), 2: r / (1 + r)}
+    except Exception:
+        U = {1: 1.0, 2: 1.0}  # sem níveis: só o neutro, U cancela
+    x = np.arange(low_w, upper_w + passo_nm, passo_nm)
+    y = np.zeros_like(x)
+    g = fwhm_nm / 2
+    for ion, grupo in linhas.groupby("ion"):
+        ion = int(ion)
+        if ion not in frac or frac[ion] == 0:
+            continue
+        for _, r in grupo.iterrows():
+            inten = (frac[ion] / U[ion]) * r["gk"] * r["Aki"] / r["wavelength_nm"] \
+                * np.exp(-r["Ek_eV"] / Te_eV)
+            y += inten * g**2 / ((x - r["wavelength_nm"]) ** 2 + g**2)
+    if y.max() > 0:
+        y /= y.max()
+    return pd.DataFrame({"wavelength": x, "intensity": y})
+
+
+def picos_simulados(simulado: pd.DataFrame, ajustar: bool = True,
+                    distancia_nm: float | None = 0.02) -> pd.DataFrame:
     """Detecta e ajusta os picos do espectro teórico (``picos_simulados.csv``).
 
     Usa os parâmetros da célula "Picos do simulado" do notebook: janela 9,
-    distância 11, derivada negativa zerada e limiares 0,01 %/0,1 % quando o
-    máximo da derivada passa de 10⁴, ou 2,5 %/1 % caso contrário.
+    derivada negativa zerada e limiares 0,01 %/0,1 % quando o máximo da
+    derivada passa de 10⁴, ou 2,5 %/1 % caso contrário.
+
+    A distância mínima entre picos era 11 **pontos** no notebook, o que na
+    grade de 0,1 nm do simLIBS dava 1,1 nm e fundia ou perdia linhas vizinhas.
+    Agora ela é dada em nm (``distancia_nm``, padrão 0,02 nm) e convertida
+    pelo passo da grade; ``None`` volta aos 11 pontos.
 
     Returns
     -------
@@ -154,11 +236,16 @@ def picos_simulados(simulado: pd.DataFrame, ajustar: bool = True) -> pd.DataFram
 
     x = simulado["wavelength"].to_numpy(float)
     y = simulado["intensity"].to_numpy(float)
+    if distancia_nm is None:
+        dist = 11
+    else:
+        passo = float(np.median(np.diff(x))) if len(x) > 1 else 1.0
+        dist = max(1, int(round(distancia_nm / passo))) if passo > 0 else 1
     suave = savgol_filter(y, 9, 3)
     d2max = np.max(np.clip(-savgol_filter(y, 9, 3, deriv=2), 0, None))
     alt, prom = (0.0001, 0.001) if d2max > 1e4 else (0.025, 0.01)
     p = detectar_picos(x, y, y, sinal_largura=suave, janela_derivada=9, ordem=3, altura_rel=alt,
-                       proeminencia_rel=prom, largura_min=None, distancia=11,
+                       proeminencia_rel=prom, largura_min=None, distancia=dist,
                        zerar_negativos=True)
     p = p.rename(columns={"Wavelength": "wavelength", "Intensidade": "intensity",
                           "FWHM_nm": "FWHM"}).drop(columns=["SNR"])
