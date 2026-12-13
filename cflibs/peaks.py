@@ -40,7 +40,7 @@ def detectar_picos(
     ordem: int = 3,
     altura_rel: float = 0.005,
     proeminencia_rel: float = 0.01,
-    largura_min: int | None = 9,
+    largura_min: int | None = 7,
     distancia: int = 5,
     zerar_negativos: bool = False,
     sinal_largura=None,
@@ -68,8 +68,9 @@ def detectar_picos(
     altura_rel, proeminencia_rel : float
         Limiares relativos ao máximo de ``-d²I/dλ²`` (0,5 % e 1 %).
     largura_min : int or None
-        Largura mínima em pontos do pico na derivada (9 no experimental,
-        ``None`` no simulado).
+        Largura mínima em pontos do pico na derivada (7 no experimental desde
+        a v0.5; o notebook usava 9, que descartava Cu I 296,12 nm com
+        SNR 618; ``None`` no simulado).
     distancia : int
         Distância mínima entre picos em pontos (5 no experimental, 11 no simulado).
     zerar_negativos : bool, default False

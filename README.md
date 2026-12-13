@@ -54,7 +54,10 @@ O passo a passo, etapa por etapa, está em `notebooks/exemplo_cflibs.ipynb`.
 | `cflibs/instrumento.py` | perfil do aparelho: combina calibrações de amostras de referência e define a tolerância de casamento | `perfil_<nome>.json` |
 | `cflibs/database.py` | banco cumulativo | `banco_picos_identificados.csv` |
 | `cflibs/atomic.py` | (Fase B) NIST ASD com cache, vácuo-ar, ionização | cache em `~/.cache/cflibs` |
-| `cflibs/plasma.py` | (Fase B) Boltzmann, Saha-Boltzmann, Stark, McWhirter, composição | `plasma.csv`, `composicao.csv` |
+| `cflibs/plasma.py` | (Fase B) Boltzmann, Saha-Boltzmann, Stark, McWhirter, critérios de LTE de Cristoforetti (tempo de relaxação e difusão), composição | `plasma.csv`, `criterios_lte.csv`, `composicao.csv` |
+| `cflibs/stark.py` | tabela de parâmetros Stark (w), Hα de Gigosos, n_e por linha | `ne_por_linha.csv` |
+| `cflibs/resposta.py` | resposta espectral do espectrômetro (eficiência por λ, lâmpada calibrada) | dentro do perfil `.json` |
+| `cflibs/validacao.py` | gabarito, métricas (precisão, revocação, FP por amostra), bootstrap e calibração logística | |
 | `cflibs/plots.py` | gráficos Plotly do notebook | `.html` |
 | `cflibs/pipeline.py`, `cflibs/cli.py` | pipeline em duas passadas, dúvidas e linha de comando | `picos_duvidosos.csv`, `configuracao.json` |
 | `cflibs/app.py` | interface gráfica (Streamlit), em português ou inglês | |

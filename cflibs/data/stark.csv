@@ -1,0 +1,52 @@
+# Linhas recomendadas para n_e por alargamento Stark (λ no ar, NIST ASD).
+# w_nm = meia largura (HWHM) de impacto eletrônico, em nm, a ne_ref_cm3 e T_K.
+# A coluna w_nm vem VAZIA de propósito: preencha com o valor da fonte e cite-a
+# (Konjević et al., J. Phys. Chem. Ref. Data 31 (2002) 819; Konjević et al.,
+# JPCRD 19 (1990) 1307; STARK-B, stark-b.obspm.fr; Griem, Spectral Line
+# Broadening by Plasmas, 1974, ap. IV). Aceita também w_A, fwhm_nm ou fwhm_A.
+# Hα usa a fórmula de Gigosos et al. (2003) e dispensa w.
+# "ressonante" = termina no fundamental: sujeita a autoabsorção, evitar para n_e.
+especie,lambda_nm,w_nm,ne_ref_cm3,T_K,fonte,observacao
+H I,656.279,,,,Gigosos et al. 2003,Hα com fórmula própria
+Al I,394.401,,1e16,,,ressonante
+Al I,396.152,,1e16,,,"ressonante (nível 0,014 eV)"
+Al I,308.215,,1e16,,,
+Al I,309.271,,1e16,,,
+Al II,466.306,,1e16,,,
+Si I,288.158,,1e16,,,muito usada em solos
+Si I,390.552,,1e16,,,
+Si II,634.710,,1e16,,,
+Si II,637.136,,1e16,,,
+Fe I,538.337,,1e16,,,clássica (Konjević 2002)
+Fe I,381.584,,1e16,,,
+Cu I,510.554,,1e16,,,
+Cu I,515.324,,1e16,,,isolada e boa para o cobre
+Cu I,521.820,,1e16,,,isolada e boa para o cobre
+Mg I,518.360,,1e16,,,
+Mg I,383.829,,1e16,,,tripleto
+Mg II,279.553,,1e16,,,ressonante
+Mg II,448.113,,1e16,,,
+Ca I,422.673,,1e16,,,ressonante
+Ca I,616.217,,1e16,,,
+Ca I,643.907,,1e16,,,
+Ca II,393.366,,1e16,,,ressonante
+Ca II,396.847,,1e16,,,ressonante
+Ca II,854.209,,1e16,,,
+Mn I,403.076,,1e16,,,ressonante
+Mn I,482.352,,1e16,,,
+Ti I,498.173,,1e16,,,
+Ti II,334.941,,1e16,,,
+Na I,568.821,,1e16,,,
+Na I,818.326,,1e16,,,
+K I,693.877,,1e16,,,
+Zn I,481.053,,1e16,,,
+Zn I,636.234,,1e16,,,
+Ni I,341.476,,1e16,,,
+Cr I,520.844,,1e16,,,
+Pb I,405.781,,1e16,,,
+Li I,610.364,,1e16,,,
+Sr II,407.771,,1e16,,,ressonante
+Ba II,455.403,,1e16,,,ressonante
+C I,247.856,,1e16,,,interfere com Fe/Si em solos
+O I,777.194,,1e16,,,tripleto do ar
+N I,746.831,,1e16,,,do ar
