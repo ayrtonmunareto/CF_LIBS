@@ -199,3 +199,67 @@ def ajustar_escala_por_razao(
     return {"fator": c.loc[0, "Intensidade_Exp"] / s0 if s0 else np.nan,
             "par": None, "desvio": np.nan, "encontrado": False,
             "suspeitas_autoabsorcao": suspeitas}
+
+
+def casar_linhas_banco(
+    linhas: pd.DataFrame,
+    picos_exp: pd.DataFrame,
+    tolerancia: float = 0.05,
+    deslocamento: float | str = "auto",
+    tolerancia_busca: float = 0.2,
+) -> tuple[pd.DataFrame, float]:
+    """Casa linhas do banco atômico com picos experimentais (para Boltzmann).
+
+    Diferente de :func:`correlacionar_picos`, aqui a tolerância é estreita e o
+    deslocamento sistemático de calibração (ex.: +0,03 a +0,045 nm no ARYELLE
+    do cobre) é estimado e descontado antes do casamento.
+
+    Parameters
+    ----------
+    linhas : pandas.DataFrame
+        ``wavelength_nm`` + colunas atômicas (:func:`cflibs.atomic.carregar_linhas`).
+    picos_exp : pandas.DataFrame
+        ``picos.csv`` (``Wavelength`` e colunas do ajuste Lorentziano).
+    tolerancia : float, default 0.05
+        |λ_exp − deslocamento − λ_banco| máximo (nm) depois da correção.
+    deslocamento : float or 'auto'
+        ``'auto'`` usa a mediana de (λ_exp − λ_banco) dos pares mais próximos
+        a menos de ``tolerancia_busca``, ponderada pela intensidade.
+
+    Returns
+    -------
+    casadas : pandas.DataFrame
+        Uma linha por linha do banco casada, com as colunas do pico
+        experimental mais próximo e ``Delta_nm``.
+    deslocamento : float
+        Deslocamento usado (nm).
+    """
+    e = picos_exp.sort_values("Wavelength").reset_index(drop=True)
+    we = e["Wavelength"].to_numpy(float)
+    lb = linhas["wavelength_nm"].to_numpy(float)
+    if len(we) == 0 or len(lb) == 0:
+        return linhas.iloc[0:0].copy(), 0.0
+    idx = np.clip(np.searchsorted(we, lb), 1, len(we) - 1)
+    viz = np.where(np.abs(we[idx - 1] - lb) <= np.abs(we[idx] - lb), idx - 1, idx)
+    d = we[viz] - lb
+    if deslocamento == "auto":
+        ok = np.abs(d) <= tolerancia_busca
+        if ok.any():
+            pesos = e["Intensidade"].to_numpy(float)[viz[ok]]
+            ordem = np.argsort(d[ok])
+            acum = np.cumsum(pesos[ordem])
+            deslocamento = float(d[ok][ordem][np.searchsorted(acum, acum[-1] / 2)])
+        else:
+            deslocamento = 0.0
+    d_corr = d - deslocamento
+    sel = np.abs(d_corr) <= tolerancia
+    casadas = linhas.loc[sel].copy().reset_index(drop=True)
+    exp_sel = e.iloc[viz[sel]].reset_index(drop=True).add_suffix("_exp")
+    casadas = pd.concat([casadas, exp_sel], axis=1)
+    casadas["Delta_nm"] = d_corr[sel]
+    # um pico experimental não pode explicar duas linhas: fica a de maior gA
+    casadas["gA"] = casadas["gk"] * casadas["Aki"]
+    casadas = (casadas.sort_values("gA", ascending=False)
+               .drop_duplicates("Wavelength_exp").sort_values("wavelength_nm")
+               .reset_index(drop=True))
+    return casadas, float(deslocamento)

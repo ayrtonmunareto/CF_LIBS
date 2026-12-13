@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<title>cflibs: como funciona (Fase A)</title>
+<title>cflibs: como funciona (v0.3.0)</title>
 <style>
 @page { size: A4; margin: 20mm 18mm 20mm 18mm; }
 body { font-family: "DejaVu Serif", Georgia, serif; font-size: 10.3pt; line-height: 1.45; color: #1d1d1d; }
@@ -38,7 +38,7 @@ li { margin: 1.5pt 0; }
 <h1>cflibs: como funciona</h1>
 <div class="sub">Pipeline DP-LIBS / CF-LIBS em Python, Fase A (consolidação em pacote)<br>
 Embrapa Instrumentação, Laboratório de Óptica (São Carlos-SP) · Autor: Ayrton (ICMC/USP) · Supervisor: Dr. Paulino Ribeiro Villas Boas<br>
-Versão do pacote 0.1.1 · 7 de dezembro de 2026 (revisão com as decisões do k<sub>det</sub>) · branch <span class="mono">claude/project-thread-k4sjsj</span> do repositório <span class="mono">CF_LIBS</span></div>
+Versão do pacote 0.3.0 · 9 de dezembro de 2026 (interface gráfica, autocalibração e k<sub>det</sub> completo; seção 12) · branch <span class="mono">claude/project-thread-k4sjsj</span> do repositório <span class="mono">CF_LIBS</span></div>
 </div>
 
 <h2>1. Resumo</h2>
@@ -207,44 +207,125 @@ pytest</pre>
 </table>
 <p class="small">Correções que não dependem do Dossiê: FWHM = 0 quando o máximo da derivada não coincidia com o máximo do sinal; <span class="mono">groupby(axis=1)</span> incompatível com pandas 3; modo wavelet <span class="mono">"per"</span> renomeado para <span class="mono">"periodization"</span>; leitura do cabeçalho por marcador em vez de <span class="mono">skiprows=40</span>.</p>
 
-<h2>9. Limitações conhecidas</h2>
+<h2 class="pb">9. Fase B: física do plasma (primeira versão)</h2>
+<p>Dois módulos novos levam o pacote do "qual elemento está presente" ao "quanto há de cada um". Comando: <span class="mono">cflibs plasma resultados/picos.csv -e Cu --ne 1e17</span>, ou <span class="mono">pipeline.analisar_plasma</span>.</p>
+<h3>9.1 Dados atômicos (atomic)</h3>
+<ul>
+<li><b>NIST ASD com cache.</b> <span class="mono">baixar_linhas_nist</span> e <span class="mono">baixar_niveis_nist</span> consultam o NIST (λ, A<sub>ki</sub>, g<sub>k</sub>, g<sub>i</sub>, E<sub>k</sub>, E<sub>i</sub>, espécie; níveis g e E) e gravam em <span class="mono">~/.cache/cflibs</span>. Depois da primeira consulta, tudo roda offline. <b>Ainda não testado contra o NIST real</b>: o acesso ao site estava bloqueado no ambiente de desenvolvimento. Precisa de uma rodada no Colab para conferir as colunas do CSV do NIST.</li>
+<li><b>Conversão vácuo-ar</b> (Edlén, 1966; Birch e Downs, 1993), só acima de 200 nm: (n − 1)·10⁸ = 8342,54 + 2 406 147/(130 − σ²) + 15 998/(38,9 − σ²). Teste: H<sub>α</sub> 656,461 nm (vácuo) → 656,280 nm (ar).</li>
+<li>Energias de ionização (I e II) de 22 elementos frequentes em solos, plantas e metais.</li>
+</ul>
+<h3>9.2 Plasma (plasma)</h3>
+<ul>
+<li><b>Função de partição</b> U(T) = Σ g<sub>j</sub> exp(−E<sub>j</sub>/k<sub>B</sub>T), truncada na energia de ionização.</li>
+<li><b>Gráfico de Boltzmann</b> com retas paralelas por espécie (T comum, um intercepto por espécie), por mínimos quadrados ponderados, com incerteza de T (Ciucci et al., 1999).</li>
+<li><b>Saha-Boltzmann</b> iterativo para usar linhas neutras e iônicas no mesmo gráfico (Aragón e Aguilera, 2008).</li>
+<li><b>Densidade eletrônica por Stark</b>: n<sub>e</sub> = (Δλ<sub>S</sub>/2w)·10¹⁶ cm⁻³ a partir do FWHM Lorentziano ajustado, descontada a largura instrumental; inversão de Voigt de Olivero e Longbothum (1977) disponível. O parâmetro w de cada linha precisa vir da literatura, com citação; o pacote não traz valores.</li>
+<li><b>McWhirter</b>: n<sub>e</sub> ≥ 1,6·10¹² T<sup>1/2</sup>(ΔE)³ cm⁻³, com ΔE a maior energia de transição usada.</li>
+<li><b>Composição CF-LIBS</b>: F·C<sub>s</sub> = U<sub>s</sub>(T)·e<sup>q<sub>s</sub></sup>, fração iônica pela equação de Saha, normalização ΣC = 1, em fração atômica e mássica.</li>
+<li><b>Casamento com o banco</b> (<span class="mono">casar_linhas_banco</span>): estima e desconta o deslocamento de calibração (mediana ponderada) e casa com tolerância estreita (0,05 nm).</li>
+</ul>
+<h3>9.3 Primeiro resultado no cobre</h3>
+<figure><img src="fig_boltzmann.png" style="width:85%"><figcaption><b>Figura 4.</b> Gráfico de Boltzmann de Cu I com 11 linhas casadas (deslocamento estimado: +0,042 nm). As ressonantes 324,75 e 327,40 nm (E<sub>i</sub> = 0) ficam muito abaixo das linhas de mesmo E<sub>k</sub> (510,55 e 578,21 nm), sinal claro de autoabsorção, e foram excluídas.</figcaption></figure>
+<p>Com as 9 linhas restantes, T = 0,78 ± 0,19 eV (9 000 K), R² = 0,70. É um valor típico de plasmas de Cu em LIBS, mas a dispersão ainda é grande. Linhas de E<sub>k</sub> parecido divergem até 3 unidades de ln, o que aponta para autoabsorção residual (510,55, 570,02 e 578,21 nm também terminam em níveis metaestáveis baixos) e para a falta de calibração da resposta espectral. Com n<sub>e</sub> = 10¹⁷ cm⁻³ (valor ilustrativo, ainda sem Stark), McWhirter exige ≥ 1,3·10¹⁶ cm⁻³ e passa. Num metal puro, a composição é trivialmente 100 % Cu; o teste real da quantificação precisa de uma amostra com vários elementos e concentração conhecida.</p>
+<p class="small">Os 36 testes incluem os casos sintéticos em LTE: o gráfico de Boltzmann recupera T exata e a razão de interceptos entre duas espécies; o Saha-Boltzmann recupera T a partir de 0,7 eV; a composição bate com a fração de Saha; o casamento estima um deslocamento de 0,04 nm.</p>
+
+<h2>10. Limitações conhecidas</h2>
 <ul>
 <li>O simLIBS precisa de acesso a physics.nist.gov. No ambiente onde estes testes rodaram esse acesso estava bloqueado, então a validação usou a tabela offline com 12 linhas de Cu I. No Colab ou na rede da Embrapa o simLIBS deve funcionar normalmente. Vale rodar <span class="mono">cflibs analisar ... -e Cu</span> lá e comparar.</li>
-<li>A tabela offline de Cu I tem valores arredondados do NIST, só para testes. Não deve ser usada em quantificação.</li>
+<li>A tabela offline de Cu I e os níveis de Cu I/II (truncados) têm valores arredondados do NIST, só para testes. Não devem ser usados em quantificação.</li>
+<li>A função U(T) truncada na ionização ignora o abaixamento de Debye; para n<sub>e</sub> ~ 10¹⁷ cm⁻³ o efeito é pequeno, mas pode ser incluído.</li>
 <li>A unidade de <span class="mono">delay time</span> e <span class="mono">gate width</span> nos .esf não está no arquivo; a leitura em ps é uma suposição.</li>
 <li>Só um conjunto de dados (cobre, um interpulso) foi testado. Os parâmetros de detecção foram ajustados no notebook para esse tipo de espectro.</li>
 </ul>
 
-<h2 class="pb">10. Sugestões para concluir e melhorar</h2>
-<h3>Fase B: física CF-LIBS (próximo passo)</h3>
+<h2 class="pb">11. Sugestões para concluir e melhorar</h2>
+<h3>Fase B: o que falta</h3>
 <ol>
-<li><b>Banco atômico local.</b> Baixar do NIST ASD, uma vez por elemento, as tabelas de linhas (λ, A<sub>ki</sub>, g<sub>k</sub>, E<sub>k</sub>, E<sub>i</sub>, espécie) e de níveis, e guardar em cache. O código de <span class="mono">astroquery</span> dos notebooks antigos é um bom começo. Isso também substitui a tabela offline e remove a dependência de rede.</li>
-<li><b>Conversão vácuo-ar</b> (Edlén, 1966; Birch e Downs, 1993) acima de 200 nm, conforme a regra do projeto, aplicada ao banco antes do casamento.</li>
-<li><b>Gráfico de Boltzmann e Saha-Boltzmann</b> para T<sub>e</sub>: ln(Iλ/g<sub>k</sub>A<sub>ki</sub>) × E<sub>k</sub>, com regressão ponderada e incerteza (Aragón e Aguilera, 2008). A função <span class="mono">simular_por_linhas</span> já usa a mesma equação.</li>
-<li><b>Densidade eletrônica por Stark</b>: n<sub>e</sub> = (Δλ<sub>Stark</sub>/2w)·10¹⁶ cm⁻³ a partir do FWHM Lorentziano já ajustado, descontada a largura instrumental, que deve ser medida com uma lâmpada ou com linhas finas. Para Cu, usar 515,32 ou 521,82 nm, que são menos autoabsorvidas, ou H<sub>α</sub> 656,3 nm se estiver presente.</li>
-<li><b>Funções de partição U(T)</b> pelos níveis do NIST, <b>equação de Saha</b> para a razão iônica, interceptos → densidades e <b>normalização</b> ΣC = 100 % (Ciucci et al., 1999; Tognoni et al., 2010).</li>
+<li><b>Rodar o download do NIST no Colab</b> para Cu, Ca, Al, Na, N, Fe e conferir as colunas; depois o cache serve offline.</li>
+<li><b>Parâmetros Stark w</b> de linhas isoladas (para Cu, 515,32 e 521,82 nm; ou H<sub>α</sub>, se aparecer) com referência, e a <b>largura instrumental</b> do ARYELLE medida com lâmpada.</li>
+<li>Incluir o <b>abaixamento do potencial de ionização</b> (Debye) em U(T) e na equação de Saha.</li>
+<li><b>Incertezas</b> da composição por Monte Carlo (incerteza de A<sub>ki</sub> pela classe de exatidão do NIST + incerteza das áreas).</li>
 </ol>
 <h3>Fase C: auditoria</h3>
 <ol>
 <li><b>McWhirter</b>: n<sub>e</sub> ≥ 1,6·10¹² T<sup>1/2</sup> (ΔE)³ cm⁻³, mais os critérios temporais e espaciais de Cristoforetti et al. (2010). Gerar "Pass/Fail" por execução.</li>
 <li><b>SAC</b> (El Sherbini et al., 2005) por razão de linhas da mesma espécie, excluindo da regressão as linhas autoabsorvidas. O teste com cobre mostra que isso é indispensável (324,75 nm está fortemente autoabsorvida).</li>
-<li><b>Resposta espectral</b>: calibrar a eficiência do sistema com lâmpada de deutério e halogênio, ou corrigir pelas razões de linhas de um padrão. Sem isso, razões entre 300 e 500 nm ficam distorcidas (ver seção 7).</li>
-<li><b>Calibração de λ</b>: estimar o deslocamento por linhas conhecidas (Cu, N, O, H) e corrigir antes do casamento. Hoje ele é de +0,03 a +0,045 nm.</li>
+<li><b>Resposta espectral</b>: calibrar a eficiência do sistema com lâmpada de deutério e halogênio, ou corrigir pelas razões de linhas de um padrão. Sem isso, razões entre 300 e 500 nm ficam distorcidas (ver seções 7 e 9).</li>
+<li><b>Calibração de λ</b>: <i>feito na v0.3.0</i> (seção 12.3).</li>
 </ol>
 <h3>Fase D: validação e lançamento</h3>
 <ol>
-<li><b>Interface Streamlit</b> usando <span class="mono">cflibs.plots</span>: upload do .rar, tabela de configurações, gráficos, revisão das ambiguidades com <span class="mono">figura_inspecao</span> e botões para as decisões do banco. Os pontos de interação já estão isolados (<span class="mono">escolhas</span> e <span class="mono">decisoes</span>), então a interface só precisa preencher esses dicionários.</li>
+<li><i>Feito na v0.3.0 (seção 12).</i> <b>Interface Streamlit</b> usando <span class="mono">cflibs.plots</span>: upload do .rar, tabela de configurações, gráficos, revisão das ambiguidades com <span class="mono">figura_inspecao</span> e botões para as decisões do banco. Os pontos de interação já estão isolados (<span class="mono">escolhas</span> e <span class="mono">decisoes</span>), então a interface só precisa preencher esses dicionários.</li>
 <li><b>Validação</b> em 3 a 5 matrizes (metal certificado, solo, padrão geológico) e com vários interpulsos (a pasta "t 0,5 us" sugere uma varredura de tempos). Média por pasta com <span class="mono">media_espectros(por_amostra=True)</span>.</li>
 <li><b>Integração contínua</b> (GitHub Actions rodando <span class="mono">pytest</span>), documentação Sphinx/ReadTheDocs, publicação no PyPI e artigo de software (JOSS ou Spectrochimica Acta B).</li>
 <li><b>Qualidade da identificação</b>: limiar de emissividade por elemento ("database threshold" do ALIAS) no lugar dos limiares fixos de 2,5 %/1 % na detecção do simulado. Isso traria de volta Cu 510,55 e 578,21 nm. Também vale testar vários elementos juntos, para tratar interferências.</li>
 <li><b>Dados</b>: o repositório é público. Se os espectros forem compartilháveis, um conjunto pequeno de exemplo (2 ou 3 .esf) facilitaria testes e o artigo; senão, mantê-los fora do Git, como está.</li>
 </ol>
 
+
+<h2 class="pb">12. Versão 0.3.0: interface gráfica, autocalibração por amostra e k<sub>det</sub> completo</h2>
+<p>Esta seção descreve a atualização de 9/12/2026. Tudo o que vem antes continua valendo; o que mudou foi acrescentado sem apagar as versões anteriores dos critérios (o k<sub>det</sub> do ALIAS e o do projeto continuam calculados e aparecem lado a lado).</p>
+
+<h3>12.1 Como abrir</h3>
+<p>No Windows, rode <span class="mono">atualizar.bat</span> uma vez (baixa o código e instala o Streamlit) e depois dê dois cliques em <span class="mono">abrir_interface.bat</span>. Pela linha de comando: <span class="mono">cflibs interface</span> ou <span class="mono">cflibs interface C:\dados\Cobre_amostra.rar</span>. O navegador abre sozinho. Na barra lateral, os botões <b>📁 Pasta</b> e <b>🗜️ Arquivo</b> abrem a janela do Windows para escolher os dados; também dá para colar o caminho ou arrastar os arquivos para a área de envio. Depois escolha os elementos (ou a triagem automática dos 21 candidatos) e clique em <b>Rodar / atualizar análise</b>.</p>
+
+<h3>12.2 Abas</h3>
+<table>
+<tr><th>Aba</th><th>O que mostra</th><th>O que dá para mudar</th></tr>
+<tr><td>Amostra</td><td>λ mínimo e máximo, nº de espectros, passo, ruído, picos detectados, picos após o filtro, ajustes convergidos, picos identificados e desconhecidos, elementos presentes, dúvidas pendentes, tolerância e T usadas, Δλ e resolução (somente leitura); configurações de aquisição dos .esf</td><td>Nome, matriz e observações da amostra; meio do espectro (ar, vácuo, misto); fonte do espectro teórico; tolerância e T iniciais; n<sub>e</sub> da simulação; autocalibração; critério e limiar de presença; regra de ambiguidade</td></tr>
+<tr><td>Pré-processamento (WTH)</td><td>Espectro original × filtrado, num trecho escolhido</td><td>Fator PCHIP, tamanho do white top-hat, wavelet (família, hard/soft, fator do limiar, nível para σ), janela e ordem do Savitzky-Golay</td></tr>
+<tr><td>Detecção de picos</td><td>Picos sobre o espectro e a tabela de picos</td><td>Só se o usuário ligar "Personalizar": janela e ordem da derivada, cortes de altura e proeminência, largura e distância mínimas, refino, filtro de largura (fração, limites, intensidade soberana); botão para voltar aos padrões</td></tr>
+<tr><td>Lorentzianas</td><td>Cada Lorentziana ajustada e a soma, em volta do pico escolhido</td><td>Só com "Personalizar": tolerância de grupo, margem, deslocamento máximo, limites de amplitude e de HWHM, fundo linear</td></tr>
+<tr><td>Identificação (NIST)</td><td>Tabela com k<sub>completo</sub>, k<sub>det</sub> do ALIAS e do projeto e confiança (verde: alta; amarelo: baixa); gráfico com os picos de cada elemento, as linhas teóricas e as dúvidas pendentes circuladas em amarelo</td><td>Por elemento: aceitar ou descartar cada linha, digitar outro pico para ela, confirmar ou descartar o elemento; inspeção das linhas com mais de um candidato</td></tr>
+<tr><td>Dúvidas</td><td>Linhas que pedem confirmação, com o motivo e o gráfico local</td><td>Confirmar ou rejeitar cada linha (a rejeição tira a linha da correlação e do banco)</td></tr>
+<tr><td>Calibração</td><td>Δλ(λ) das linhas de referência com a reta ajustada e ±2σ, gráfico de Boltzmann, tabela de calibração e comparação com a 1ª passada</td><td>(nas opções da aba Amostra)</td></tr>
+<tr><td>Exportar</td><td>—</td><td>Grava todos os CSVs, <span class="mono">configuracao.json</span>, <span class="mono">amostra.json</span> e os gráficos HTML numa pasta, ou baixa um .zip</td></tr>
+</table>
+<p>Todas as edições viram campos da <span class="mono">Configuracao</span> (<span class="mono">escolhas</span>, <span class="mono">revisao</span>, <span class="mono">elementos_forcados</span>, <span class="mono">deteccao</span>, <span class="mono">lorentz</span>, <span class="mono">wavelet</span>…), que pode ser salva em JSON e reaproveitada na interface ou na linha de comando (<span class="mono">--config</span>). A lógica continua no pacote; a interface só preenche esses campos, como previsto na seção 11.</p>
+<figure><img src="app_amostra.png"><figcaption><b>Figura 5.</b> Aba Amostra com os dados de cobre: valores calculados (somente leitura) e campos editáveis.</figcaption></figure>
+<figure><img src="app_id.png"><figcaption><b>Figura 6.</b> Aba Identificação: picos de Cu casados com as linhas de referência; os círculos amarelos são dúvidas pendentes (aqui, suspeita de autoabsorção).</figcaption></figure>
+
+<h3>12.3 Autocalibração por amostra (o "calibration free" aplicado ao próprio espectro)</h3>
+<p>O CF-LIBS dispensa curvas de calibração externas, mas cada medida ainda tem um deslocamento de λ, uma resolução e uma temperatura próprios. Esses valores agora são estimados do próprio espectro, em duas passadas:</p>
+<ol>
+<li><b>1ª passada</b>: casamento com tolerância de 0,2 nm e T = 1 eV, como antes.</li>
+<li><b>Calibração</b> (<span class="mono">cflibs/calibracao.py</span>): com as linhas mais intensas previstas (LTE) dos elementos presentes, ajusta Δλ(λ) = a + b(λ − λ<sub>c</sub>) por mínimos quadrados ponderados com rejeição a 3σ (deslocamento constante quando as linhas cobrem menos de 50 nm). Saem também σ<sub>λ</sub> (resíduo robusto, MAD), a largura instrumental (percentil 25 do FWHM das linhas de referência), o poder de resolução λ/Δλ, o ruído da linha de base e T pelo gráfico de Boltzmann das linhas neutras não ressonantes.</li>
+<li><b>2ª passada</b>: posições corrigidas (a original fica em <span class="mono">Wavelength_bruto</span>), tolerância adaptada t = clip(max(4σ<sub>λ</sub>, FWHM<sub>inst</sub>/2), 0,03, 0,2) nm, e T da amostra na simulação quando o Boltzmann é confiável (≥ 5 linhas e σ<sub>T</sub>/T ≤ 20 %).</li>
+</ol>
+<p>No cobre: Δλ = +0,040 nm em 454 nm, com inclinação de 7,8·10⁻⁵ nm/nm (de +0,026 nm em 274 nm a +0,049 nm em 580 nm), σ<sub>λ</sub> = 0,0045 nm com 11 linhas, FWHM instrumental 0,048 nm (λ/Δλ ≈ 9 700) e tolerância final de 0,03 nm. T = 0,78 ± 0,19 eV, com incerteza de 25 %; por isso a 2ª passada manteve 1 eV. A interface também avisa quando o Δλ estimado se parece com a diferença ar-vácuo: com o meio "vácuo" escolhido por engano, a calibração encontra −0,087 nm, o que indica que os dados do ARYELLE estão em ar.</p>
+<figure><img src="app_cal.png"><figcaption><b>Figura 7.</b> Aba Calibração: deslocamento das linhas de referência de Cu e reta ajustada com faixa de ±2σ.</figcaption></figure>
+
+<h3>12.4 Meio do espectro</h3>
+<p>As linhas do NIST e do simLIBS seguem a convenção "misto": vácuo abaixo de 200 nm e ar acima. Com o meio "vácuo", as linhas de referência acima de 200 nm são levadas para o vácuo (Edlén/Birch-Downs, inverso por ponto fixo). Pela regra do projeto, nada é convertido abaixo de 200 nm, então "ar" e "misto" dão o mesmo resultado; o padrão é "ar".</p>
+
+<h3>12.5 k<sub>det</sub> completo</h3>
+<p>O novo critério padrão estende a eq. 6 do ALIAS (Noël et al., 2025):</p>
+<div class="eq">k = k<sub>rate</sub>* · k<sub>int</sub> · [ k<sub>shift</sub>*/N + (N−1)/N · (k<sub>sim</sub>* + k<sub>rank</sub>)/2 ]</div>
+<ul>
+<li><b>k<sub>rate</sub>*</b>: só cobra as linhas <i>detectáveis</i>, aquelas cuja intensidade prevista (ε vezes o fator de escala) passa de 3σ do ruído (critério de detecção de Currie, 1968). Depois desconta a chance de casar ao acaso, p₀ = 1 − exp(−ρ·2t), com ρ = picos por nm (processo de Poisson), na forma do κ de Cohen (1960): (k<sub>rate</sub> − p₀)/(1 − p₀). Com 229 picos em 500 nm e t = 0,2 nm, p₀ = 0,17; com t = 0,03 nm, 0,03.</li>
+<li><b>k<sub>shift</sub>*</b>: média de exp(−Δ²/2σ²) ponderada por ε, com σ = σ<sub>λ</sub> da amostra (mínimo t/4). Na versão linear do ALIAS, erros de 0,01 e 0,05 nm valem quase o mesmo quando Δλ = 0,2 nm.</li>
+<li><b>k<sub>sim</sub>*</b>: o cosseno da eq. 3 sem as linhas com suspeita de autoabsorção.</li>
+<li><b>k<sub>rank</sub></b>: correlação de Spearman entre ε e I<sub>exp</sub>, que é menos sensível à falta de calibração da resposta espectral.</li>
+<li><b>k<sub>int</sub></b> = 1 − 0,5·f, com f a fração de ε em picos também atribuídos a outro elemento provável (k<sub>ALIAS</sub> ≥ 0,3).</li>
+</ul>
+<p><b>Confiança</b>: alta (k ≥ 0,7, N ≥ 3 e a linha mais forte prevista encontrada), média (k ≥ 0,5), baixa (0,3 ≤ k &lt; 0,5: o elemento vai para a tabela de dúvidas) e ausente. O critério de presença pode voltar a ser o ALIAS ou o do projeto na aba Amostra (<span class="mono">--criterio</span> na linha de comando). No cobre: k<sub>completo</sub> = 0,97 (alta), k<sub>ALIAS</sub> = 0,80 e k<sub>projeto</sub> = 0,79.</p>
+
+<h3>12.6 Picos com dúvida</h3>
+<p>A tabela <span class="mono">picos_duvidosos.csv</span> (aba Dúvidas) junta as linhas atribuídas a elementos não ausentes que têm pelo menos um destes motivos: <i>ambíguo</i> (mais de um pico candidato, resolvido por regra), <i>compartilhado com X</i>, <i>autoabsorção suspeita</i> (razão de linhas fora do esperado), <i>deslocamento alto</i> (|Δλ| &gt; 2,5σ depois da calibração) e <i>elemento duvidoso</i> (confiança baixa). Cada linha tem a coluna Decisão (pendente, confirmado, rejeitado). No cobre ficaram 3 dúvidas: 324,75, 327,40 e 521,82 nm, por autoabsorção.</p>
+<figure><img src="app_duv.png"><figcaption><b>Figura 8.</b> Aba Dúvidas: o operador confirma ou rejeita cada linha e a análise é refeita.</figcaption></figure>
+
+<h3>12.7 Novos arquivos e testes</h3>
+<p>A pasta de saída agora também recebe <span class="mono">calibracao.csv</span>, <span class="mono">picos_duvidosos.csv</span>, <span class="mono">resumo_kdet_passada1.csv</span> e <span class="mono">configuracao.json</span>. O <span class="mono">resumo_kdet.csv</span> ganhou as colunas k<sub>completo</sub>, confiança e os termos do novo critério. São 47 testes, entre eles: recuperação de um deslocamento linear sintético, conversão de meio, penalidades de acaso e de interferência, ida e volta da configuração em JSON, rejeição de linha e descarte de elemento pelo operador, e um teste da interface com o <span class="mono">AppTest</span> do Streamlit.</p>
+<div class="alerta"><b>Ainda não testado aqui:</b> a janela de seleção de pasta (precisa do Windows com o app rodando localmente), o download do NIST e o simLIBS (bloqueados neste ambiente). A autocalibração com vários elementos depende desses dados; com a tabela offline, só o Cu serve de referência.</div>
+
 <h2>Referências</h2>
 <ol class="small">
 <li>Aragón C., Aguilera J. A. Characterization of laser induced plasmas by optical emission spectroscopy: A review of experiments and methods. <i>Spectrochim. Acta B</i> 63 (2008) 893–916.</li>
 <li>Birch K. P., Downs M. J. An updated Edlén equation for the refractive index of air. <i>Metrologia</i> 30 (1993) 155–162.</li>
 <li>Ciucci A. et al. New procedure for quantitative elemental analysis by laser-induced plasma spectroscopy. <i>Appl. Spectrosc.</i> 53 (1999) 960–964.</li>
+<li>Cohen J. A coefficient of agreement for nominal scales. <i>Educ. Psychol. Meas.</i> 20 (1960) 37–46.</li>
+<li>Currie L. A. Limits for qualitative detection and quantitative determination. <i>Anal. Chem.</i> 40 (1968) 586–593.</li>
 <li>Cristoforetti G. et al. Local thermodynamic equilibrium in laser-induced breakdown spectroscopy: beyond the McWhirter criterion. <i>Spectrochim. Acta B</i> 65 (2010) 86–95.</li>
 <li>Donoho D. L., Johnstone I. M. Ideal spatial adaptation by wavelet shrinkage. <i>Biometrika</i> 81 (1994) 425–455.</li>
 <li>Edlén B. The refractive index of air. <i>Metrologia</i> 2 (1966) 71–80.</li>
@@ -253,7 +334,9 @@ pytest</pre>
 <li>Griem H. R. <i>Spectral Line Broadening by Plasmas</i>. Academic Press, 1974.</li>
 <li>Konjević N. Plasma broadening and shifting of non-hydrogenic spectral lines: present status and applications. <i>Phys. Rep.</i> 316 (1999) 339–401.</li>
 <li>Kramida A., Ralchenko Yu., Reader J., NIST ASD Team. <i>NIST Atomic Spectra Database</i>. National Institute of Standards and Technology.</li>
+<li>McWhirter R. W. P. Spectral intensities. In: Huddlestone R. H., Leonard S. L. (eds.), <i>Plasma Diagnostic Techniques</i>. Academic Press, 1965, 201–264.</li>
 <li>Noël C., Neoričić L., Alvarez-Llamas C., Cugerone A., Fabre C., Duponchel L., Motto-Ros V. Automated line identification for atomic spectroscopy (ALIAS): Application to LIBS imaging data processing. <i>Spectrochim. Acta B</i> 231 (2025) 107255.</li>
+<li>Olivero J. J., Longbothum R. L. Empirical fits to the Voigt line width: a brief review. <i>J. Quant. Spectrosc. Radiat. Transfer</i> 17 (1977) 233–236.</li>
 <li>Savitzky A., Golay M. J. E. Smoothing and differentiation of data by simplified least squares procedures. <i>Anal. Chem.</i> 36 (1964) 1627–1639.</li>
 <li>Tognoni E. et al. Calibration-free laser-induced breakdown spectroscopy: state of the art. <i>Spectrochim. Acta B</i> 65 (2010) 1–14.</li>
 </ol>

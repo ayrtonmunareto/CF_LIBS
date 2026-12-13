@@ -27,6 +27,7 @@ __all__ = [
     "simular_simlibs",
     "simular_por_linhas",
     "carregar_linhas_exemplo",
+    "simular_nist",
     "picos_simulados",
 ]
 
@@ -132,6 +133,56 @@ def simular_por_linhas(
     for _, r in sel.iterrows():
         inten = r["gk"] * r["Aki"] / r["wavelength_nm"] * np.exp(-r["Ek_eV"] / Te_eV)
         y += inten * g**2 / ((x - r["wavelength_nm"]) ** 2 + g**2)
+    if y.max() > 0:
+        y /= y.max()
+    return pd.DataFrame({"wavelength": x, "intensity": y})
+
+
+def simular_nist(
+    elemento: str,
+    low_w: float,
+    upper_w: float,
+    Te_eV: float = 1.0,
+    Ne_cm3: float = 1e17,
+    fwhm_nm: float = 0.05,
+    passo_nm: float = 0.005,
+) -> pd.DataFrame:
+    """Espectro LTE de um elemento (neutro + 1x ionizado) com dados do NIST ASD.
+
+    Alternativa ao simLIBS que usa o cache local de :mod:`cflibs.atomic`
+    (baixa do NIST só na primeira vez). Cada espécie s contribui com
+    ``f_s/U_s(T) · g_k A_ki/λ · exp(−E_k/T)``, com f_s a fração de Saha
+    (Ciucci et al., 1999; Tognoni et al., 2010).
+
+    Returns
+    -------
+    pandas.DataFrame
+        ``wavelength`` e ``intensity`` (máximo normalizado a 1).
+    """
+    from . import atomic, plasma
+
+    linhas = atomic.carregar_linhas(elemento, low_w, upper_w, max_ion=2)
+    E_ion = atomic.IONIZACAO_EV.get(elemento)
+    U, frac = {}, {1: 1.0, 2: 0.0}
+    try:
+        for i in (1, 2):
+            U[i] = plasma.funcao_particao(atomic.carregar_niveis(elemento, i), Te_eV,
+                                          E_ion[i - 1] if E_ion else None)
+        r = plasma.razao_saha(Te_eV, Ne_cm3, U[1], U[2], E_ion[0]) if E_ion else 0.0
+        frac = {1: 1 / (1 + r), 2: r / (1 + r)}
+    except Exception:
+        U = {1: 1.0, 2: 1.0}  # sem níveis: só o neutro, U cancela
+    x = np.arange(low_w, upper_w + passo_nm, passo_nm)
+    y = np.zeros_like(x)
+    g = fwhm_nm / 2
+    for ion, grupo in linhas.groupby("ion"):
+        ion = int(ion)
+        if ion not in frac or frac[ion] == 0:
+            continue
+        for _, r in grupo.iterrows():
+            inten = (frac[ion] / U[ion]) * r["gk"] * r["Aki"] / r["wavelength_nm"] \
+                * np.exp(-r["Ek_eV"] / Te_eV)
+            y += inten * g**2 / ((x - r["wavelength_nm"]) ** 2 + g**2)
     if y.max() > 0:
         y /= y.max()
     return pd.DataFrame({"wavelength": x, "intensity": y})
