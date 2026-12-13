@@ -206,7 +206,8 @@ def kdet_alias(
     inten = correlacao["Intensidade_Exp"].to_numpy(float)
     k_sim = float(eps @ inten / (np.linalg.norm(eps) * np.linalg.norm(inten)))
     k_rate = float(eps.sum() / vis["intensity"].sum())
-    shift = 1 - correlacao["Erro_Absoluto"].to_numpy(float) / delta_lambda
+    # Escolhas manuais fora da janela davam k_shift negativo: limita a [0, 1].
+    shift = np.clip(1 - correlacao["Erro_Absoluto"].to_numpy(float) / delta_lambda, 0.0, 1.0)
     k_shift = float(np.average(shift, weights=eps)) if eps.sum() > 0 else float(shift.mean())
     k = k_rate * (k_shift / n + (n - 1) / n * k_sim)
     return {"k_sim": k_sim, "k_rate": k_rate, "k_shift": k_shift,
