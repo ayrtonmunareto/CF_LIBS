@@ -859,7 +859,13 @@ def analisar_plasma(
         ne_linhas = ne_linhas[np.isfinite(ne_linhas["ne_cm3"])]
         if ne_linhas.empty:
             raise ValueError("Nenhuma linha casada tem w na tabela de Stark (preencha w_nm).")
-        ne_cm3 = float(ne_linhas["ne_cm3"].median())
+        # linhas ressonantes alargam por autoabsorção e superestimam n_e: só entram
+        # se não houver outra (El Sherbini et al., 2005)
+        nao_res = ne_linhas[~ne_linhas["ressonante"]]
+        ne_linhas["Usada"] = ~ne_linhas["ressonante"] if not nao_res.empty else True
+        if nao_res.empty:
+            warnings.warn("Só linhas ressonantes têm w: n_e pode estar superestimada por autoabsorção.")
+        ne_cm3 = float(ne_linhas.loc[ne_linhas["Usada"], "ne_cm3"].median())
     if ne_cm3 is None:
         if not stark:
             raise ValueError("Informe ne_cm3, o dicionário 'stark' {λ: w} ou a tabela_stark.")

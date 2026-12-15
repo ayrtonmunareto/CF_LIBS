@@ -16,7 +16,12 @@ from conftest import escrever_esf, espectro_sintetico
 def test_tabela_stark_padrao_e_do_operador(tmp_path):
     t = stark.carregar_tabela_stark()
     assert {"Cu I", "Fe I", "Si I", "H I"} <= set(t["especie"])
-    assert t.loc[t["especie"] != "H I", "w_nm"].isna().all()      # o pacote não inventa w
+    # valores da revisão de Konjević et al. (2002), todos com a fonte
+    com_w = t[t["w_nm"].notna()]
+    assert len(com_w) >= 90 and com_w["fonte"].str.contains("Konjević").all()
+    # Cu I 324,754 nm: FWHM 0,095 Å a 6,6e16 cm⁻³ -> w = 0,0095/2/6,6 nm a 1e16
+    assert stark.parametro_w(t, "Cu I", 324.754)[0] == pytest.approx(0.0095 / 2 / 6.6)
+    assert t.loc[(t["especie"] == "Cu I") & (t["lambda_nm"].round(2) == 515.32), "w_nm"].isna().all()
     f = tmp_path / "meu.csv"
     pd.DataFrame({"especie": ["Cu I", "Cu I"], "lambda_nm": [515.324, 515.324],
                   "w_A": [0.10, 0.14], "T_K": [5000, 10000], "fonte": ["teste", "teste"]}).to_csv(f, index=False)
@@ -25,7 +30,15 @@ def test_tabela_stark_padrao_e_do_operador(tmp_path):
     assert w == pytest.approx(0.014) and fonte == "teste"
     w_meio, _ = stark.parametro_w(t2, "Cu I", 515.32, T_K=np.sqrt(5000 * 10000))
     assert w_meio == pytest.approx(np.sqrt(0.010 * 0.014))           # interpolação log-log
-    assert stark.parametro_w(t2, "Fe I", 538.337)[0] != stark.parametro_w(t2, "Fe I", 538.337)[0]  # NaN
+    assert stark.parametro_w(t2, "Cu I", 515.32, T_K=50000)[0] == pytest.approx(0.014)  # sem extrapolar
+    assert np.isnan(stark.parametro_w(t2, "Mg I", 518.36)[0])
+
+
+def test_lei_de_potencia_com_tres_temperaturas():
+    T = np.array([8000.0, 10000.0, 12000.0])
+    t = stark.normalizar_tabela_stark(pd.DataFrame(
+        {"especie": "Fe I", "lambda_nm": 538.337, "w_nm": 0.01 * (T / 10000) ** 0.5, "T_K": T}))
+    assert stark.parametro_w(t, "Fe I", 538.337, 9000)[0] == pytest.approx(0.01 * 0.9 ** 0.5)
 
 
 def test_fwhm_convertida_para_hwhm_e_ne_ref():

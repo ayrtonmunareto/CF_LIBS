@@ -14,13 +14,14 @@ Gigosos, González e Cardeñoso (2003), que já inclui a dinâmica iônica:
 
 Fontes dos valores de w
 -----------------------
-O pacote **não** traz valores de w de elementos além do Hα: os valores
-dependem de T e da fonte (medidos ou semiclássicos), têm incerteza de 15 a
-50 % e precisam vir com referência. A tabela padrão ``data/stark.csv`` lista
-as linhas recomendadas por elemento com a coluna ``w_nm`` vazia; o operador
-preenche com o valor da fonte (Konjević et al., 2002; STARK-B, Sahal-Bréchot
-et al.) e passa o arquivo a :func:`carregar_tabela_stark`. Linhas sem w são
-ignoradas no cálculo.
+``data/stark.csv`` traz 96 medidas de 40 linhas (Cu I, Fe I, Si I, Si II,
+Ca II, Na I, Ni I, Pb I, C I, N I, O I) transcritas da revisão crítica de
+Konjević, Lesage, Fuhr e Wiese (J. Phys. Chem. Ref. Data 31, 819, 2002),
+com a acurácia de cada medida (A ≤ 15 % a C ≤ 50 %). Outras linhas
+recomendadas (Al, Mg, Ca I, Cu I 510–522 nm, K, Mn, Ti, Zn...) estão nas
+revisões anteriores (Konjević e Wiese, JPCRD 19, 1307, 1990) ou no STARK-B e
+vêm com a largura vazia: o operador preenche com a fonte e passa o arquivo a
+:func:`carregar_tabela_stark`. Linhas sem largura são ignoradas.
 """
 from __future__ import annotations
 
@@ -120,10 +121,12 @@ def parametro_w(tabela: pd.DataFrame, especie: str, lambda_nm: float,
                 T_K: float | None = None, tol_nm: float = 0.05):
     """w (HWHM, nm, a 10¹⁶ cm⁻³) de uma linha, interpolado em T.
 
-    Com vários T tabelados, interpola ln w contra ln T (as larguras de
-    impacto eletrônico variam como potência fraca de T; Griem, 1974) e
-    satura nas pontas. Valores a outro n_ref são reescalados para
-    10¹⁶ cm⁻³ pela eq. (1).
+    As larguras de impacto eletrônico variam como potência fraca de T
+    (Griem, 1974). Com 3 ou mais temperaturas, ajusta ln w = a + b ln T por
+    mínimos quadrados (as medidas têm 15 a 50 % de incerteza e não devem ser
+    interpoladas ponto a ponto); com 2, interpola; com 1, usa o valor. T
+    fora da faixa medida é levado à ponta mais próxima (sem extrapolar).
+    Medidas a outro n_ref são reescaladas para 10¹⁶ cm⁻³ pela eq. (1).
 
     Returns
     -------
@@ -140,9 +143,17 @@ def parametro_w(tabela: pd.DataFrame, especie: str, lambda_nm: float,
     fonte = "; ".join(sorted(set(t["fonte"].astype(str)) - {""}))
     Ts = t["T_K"].to_numpy(float)
     if len(t) == 1 or T_K is None or not np.isfinite(Ts).all():
-        return float(np.nanmean(w)), fonte
-    o = np.argsort(Ts)
-    return float(np.exp(np.interp(np.log(T_K), np.log(Ts[o]), np.log(w[o])))), fonte
+        return float(np.exp(np.nanmean(np.log(w)))), fonte
+    lT, lw = np.log(Ts), np.log(w)
+    x = np.log(np.clip(T_K, Ts.min(), Ts.max()))       # sem extrapolar em T
+    if len(np.unique(Ts)) >= 3:
+        # medidas com dispersão: lei de potência w ∝ T^b por mínimos quadrados
+        b, a = np.polyfit(lT, lw, 1)
+        return float(np.exp(a + b * x)), fonte
+    if len(np.unique(Ts)) == 1:
+        return float(np.exp(lw.mean())), fonte
+    o = np.argsort(lT)
+    return float(np.exp(np.interp(x, lT[o], lw[o]))), fonte
 
 
 def densidade_halpha(fwhm_nm, fwhm_instrumental_nm: float = 0.0):
@@ -190,10 +201,12 @@ def densidades_por_linha(linhas: pd.DataFrame, tabela: pd.DataFrame, T_K: float 
         if esp == "H I" and abs(lam - 656.28) < 0.3:
             out.append({"especie": esp, "lambda_nm": lam, "FWHM_nm": fw, "w_nm": np.nan,
                         "ne_cm3": densidade_halpha(fw, fwhm_instrumental_nm),
-                        "fonte": "Gigosos et al. 2003 (Hα)"})
+                        "fonte": "Gigosos et al. 2003 (Hα)", "ressonante": False})
             continue
         w, fonte = parametro_w(tabela, esp, lam, T_K, tol_nm)
         if np.isfinite(w):
             out.append({"especie": esp, "lambda_nm": lam, "FWHM_nm": fw, "w_nm": w,
-                        "ne_cm3": densidade_stark(fw, w, fwhm_instrumental_nm), "fonte": fonte})
-    return pd.DataFrame(out, columns=["especie", "lambda_nm", "FWHM_nm", "w_nm", "ne_cm3", "fonte"])
+                        "ne_cm3": densidade_stark(fw, w, fwhm_instrumental_nm), "fonte": fonte,
+                        "ressonante": bool(abs(float(r.get("Ei_eV", 1.0))) < 1e-3)})
+    return pd.DataFrame(out, columns=["especie", "lambda_nm", "FWHM_nm", "w_nm", "ne_cm3", "fonte",
+                                      "ressonante"])
