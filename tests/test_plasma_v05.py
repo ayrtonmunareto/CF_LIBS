@@ -206,3 +206,23 @@ def test_interface_aba_plasma(tmp_path):
     assert not at.error, [e.value for e in at.error]
     assert at.session_state["plasma"]["ne_cm3"] == pytest.approx(1e17)
     assert not at.session_state["plasma"]["lte"].empty
+
+
+# ------------------------------------------- espectros em texto ----
+def test_ler_espectro_csv_de_base_aberta(tmp_path):
+    m = espectro_sintetico()
+    f = tmp_path / "plibs_z300_teste.csv"
+    linhas = ["# cabeçalho qualquer", "wavelength,shot1,shot2"]
+    linhas += [f"{w},{i},{1.1 * i}" for w, i in zip(m["Wavelength"], m["Intensidade"])]
+    f.write_text("\n".join(linhas), encoding="utf-8")
+    from cflibs import io as cio
+
+    ind, conf = cio.ler_conjunto(f)
+    assert ind.shape[1] == 3 and len(conf) == 2
+    r = analisar(f, ["Cu"], cfg=Configuracao(simulador="offline"))
+    assert r["resumo"].iloc[0]["presente"]
+    g = tmp_path / "br.txt"   # ponto e vírgula + vírgula decimal, λ em Å
+    g.write_text("\n".join(f"{w * 10:.2f};{i:.3f}".replace(".", ",") for w, i in
+                           zip(m["Wavelength"], m["Intensidade"])), encoding="utf-8")
+    d = cio.ler_espectro_texto(g)
+    assert d["Wavelength"].iloc[0] == pytest.approx(m["Wavelength"].min(), abs=1e-2)

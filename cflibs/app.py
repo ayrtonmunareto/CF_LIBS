@@ -203,13 +203,15 @@ with st.sidebar:
     ss.entrada = st.text_input(_t("Caminho da pasta ou do .rar"), key="entrada_txt",
                                help=_t("Pasta com arquivos .esf, ou um arquivo .rar com eles."))
     enviados = st.file_uploader(_t("...ou envie os arquivos (.rar ou vários .esf)"),
-                                type=["rar", "esf"], accept_multiple_files=True)
+                                type=["rar", "esf", "csv", "txt"], accept_multiple_files=True)
     if enviados:
         destino = Path(tempfile.gettempdir()) / "cflibs_envio" / enviados[0].name.rsplit(".", 1)[0]
         destino.mkdir(parents=True, exist_ok=True)
         for f in enviados:
             (destino / f.name).write_bytes(f.getbuffer())
-        alvo = destino / enviados[0].name if enviados[0].name.lower().endswith(".rar") else destino
+        alvo = (destino / enviados[0].name
+                if enviados[0].name.lower().endswith((".rar", ".csv", ".txt")) and len(enviados) == 1
+                else destino)
         if str(alvo) != ss.entrada:
             ss.entrada = str(alvo)
             st.success(_t("Arquivos recebidos em {destino}", destino=destino))

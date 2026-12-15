@@ -191,8 +191,80 @@ def _iterar_rar(caminho: Path):
     yield from itens
 
 
+#: Extensões de espectros em texto (bases abertas: PDS, Zenodo...).
+EXTENSOES_TEXTO = (".csv", ".txt", ".tsv", ".dat")
+
+
+def ler_espectro_texto(fonte, nome: str | None = None) -> pd.DataFrame:
+    """Lê um espectro em texto: 1ª coluna λ (nm), demais colunas intensidades.
+
+    Aceita vírgula, ponto e vírgula, tabulação ou espaços como separador
+    (com ``;`` ou tabulação, a vírgula é decimal). Linhas de cabeçalho e
+    comentários (não numéricas) são ignoradas. Cada coluna de intensidade
+    vira um espectro (ex.: vários tiros num arquivo do PDS ou do Zenodo).
+
+    Returns
+    -------
+    pandas.DataFrame
+        ``Wavelength`` + colunas ``<nome>_1``, ``<nome>_2``...
+    """
+    if isinstance(fonte, (bytes, bytearray)):
+        texto = bytes(fonte).decode("utf-8", errors="replace")
+    else:
+        nome = nome or Path(fonte).stem
+        texto = Path(fonte).read_bytes().decode("utf-8", errors="replace")
+    nome = nome or "espectro"
+    linhas = []
+    for ln in texto.splitlines():
+        if ";" in ln or "\t" in ln:
+            ln = ln.replace(",", ".").replace(";", " ")
+        else:
+            ln = ln.replace(",", " ")
+        partes = ln.split()
+        try:
+            valores = [float(x) for x in partes]
+        except ValueError:
+            continue
+        if len(valores) >= 2:
+            linhas.append(valores)
+    if len(linhas) < 10:
+        raise ValueError(f"{nome}: menos de 10 linhas numéricas com λ e intensidade.")
+    n = min(len(v) for v in linhas)
+    arr = np.array([v[:n] for v in linhas], float)
+    df = pd.DataFrame(arr[:, 1:], columns=[f"{nome}_{i + 1}" for i in range(n - 1)])
+    df.insert(0, "Wavelength", arr[:, 0])
+    if df["Wavelength"].max() > 5000:   # em Å
+        df["Wavelength"] /= 10.0
+    return df.sort_values("Wavelength").drop_duplicates("Wavelength").reset_index(drop=True)
+
+
+def _ler_conjunto_texto(caminho: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
+    arquivos = ([caminho] if caminho.is_file() else
+                sorted(p for p in caminho.rglob("*") if p.suffix.lower() in EXTENSOES_TEXTO))
+    blocos, metas = [], []
+    for p in arquivos:
+        try:
+            d = ler_espectro_texto(p)
+        except ValueError:
+            continue
+        amostra = p.parent.name if caminho.is_dir() and p.parent != caminho else p.stem
+        blocos.append(d.set_index("Wavelength"))
+        for c in d.columns[1:]:
+            metas.append({"arquivo": c, "amostra": amostra, "formato": "texto",
+                          "number of datapoints": len(d)})
+    if not blocos:
+        raise FileNotFoundError(f"Nenhum espectro .esf, .csv ou .txt encontrado em {caminho}")
+    individuais = pd.concat(blocos, axis=1).sort_index()
+    individuais = individuais.interpolate(method="index", limit_area="inside")
+    individuais.index.name = "Wavelength"
+    return individuais.reset_index(), pd.DataFrame(metas)
+
+
 def ler_conjunto(caminho) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Lê todos os .esf de um .rar, de uma pasta ou um único .esf.
+
+    Também aceita espectros em texto (``.csv``, ``.txt``: λ + intensidades,
+    como nas bases abertas), em arquivo único ou numa pasta sem ``.esf``.
 
     Parameters
     ----------
@@ -208,6 +280,11 @@ def ler_conjunto(caminho) -> tuple[pd.DataFrame, pd.DataFrame]:
     configuracoes : pandas.DataFrame
         Uma linha por arquivo com os metadados do cabeçalho.
     """
+    caminho_p = Path(caminho)
+    if caminho_p.suffix.lower() in EXTENSOES_TEXTO or (
+            caminho_p.is_dir() and not any(caminho_p.rglob("*.esf"))
+            and any(p.suffix.lower() in EXTENSOES_TEXTO for p in caminho_p.rglob("*"))):
+        return _ler_conjunto_texto(caminho_p)
     series, metas = [], []
     for amostra, nome, conteudo in _iterar_esf(caminho):
         id_coluna = f"{amostra}_{nome}"
