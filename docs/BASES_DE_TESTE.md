@@ -12,10 +12,15 @@ ambiente, solos e metais).
 | **Benchmark classification dataset for LIBS** (Képeš et al., *Sci. Data* 7, 53, 2020) | 138 amostras de solo (46 pós certificados misturados, 50 % gesso); composição elementar estimada com incerteza em `support_tables.xlsx` | Echelle Catalina EMU-65, R = 6000 | HDF5 (`train.h5`, `test.h5`) | [artigo](https://www.nature.com/articles/s41597-020-0396-8); figshare [10.6084/m9.figshare.c.4768790](https://doi.org/10.6084/m9.figshare.c.4768790) |
 | **SuperLIBS 10K, Terra e vácuo** (Lepore, Dyar, Ytsma, 2023) | alvos de composição conhecida (mesma coleção de Mount Holyoke) | SuperLIBS, UV/VIS/VNIR | 7 CSV, 2,6 GB | [Zenodo 10287455](https://zenodo.org/records/10287455) |
 | **Regolith simulant dataset** (Buday et al., Brno, 2025) | 17 simulantes lunares, 200 espectros cada; composição por XRF em `XRFAnalysis.xlsx` | não informado na página | TXT/MAT, ~2 GB | [Zenodo 15274104](https://zenodo.org/records/15274104) |
+| **Raw Repeated-Pulse LIBS Spectra of Rusted Certified Alloy Steels** (Yu Sun, 2026) | aços-liga certificados (a página não lista os CRMs nem as composições; conferir dentro do ZIP) | não informado | ZIP, 68 MB | [Zenodo 22040754](https://zenodo.org/records/22040754) |
 | **LIBS spectra: Fe-Co certified sample set** | ligas Fe-Co certificadas | – | – | [figshare 21984989](https://figshare.com/articles/dataset/LIBS_spectra_Fe-Co_certified_sample_set/21984989) (não consegui abrir a página daqui; conferir) |
 
-O que faltou: não achei uma base aberta de **solos tropicais** ou **milho** com
-espectros de duplo pulso. Para isso, o caminho é usar os padrões certificados
+O que faltou (busca de 15/12/2026): não achei base aberta com **vários atrasos
+(gate delays)** da mesma amostra, nem de **plantas** ou **solos tropicais** com
+espectros de duplo pulso, nem com Hα medido para n_e. As bases acima mudam
+energia e atmosfera, não o atraso, e usam outros espectrômetros: servem para
+testar identificação e calibrar pesos, não Stark, LTE ou resposta espectral,
+que dependem do nosso aparelho. Para isso, o caminho é usar os padrões certificados
 do próprio laboratório (CRMs de solo e de planta da Embrapa, ligas de cobre
 e latão) e montar o gabarito abaixo.
 
