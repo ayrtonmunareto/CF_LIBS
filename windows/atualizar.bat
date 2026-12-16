@@ -4,7 +4,10 @@ title cflibs - atualizar
 setlocal
 rem Baixa a versao mais nova do GitHub para %USERPROFILE%\CF_LIBS,
 rem mantendo o ambiente (.venv) e a pasta resultados.
-set "RAMO=claude/project-thread-k4sjsj"
+rem Ramo do GitHub: "main" (versao aprovada). Para testar um PR antes de
+rem aprovar, rode no terminal:  atualizar.bat nome-do-ramo
+set "RAMO=main"
+if not "%~1"=="" set "RAMO=%~1"
 set "PROJ=%USERPROFILE%\CF_LIBS"
 set "ZIP=%TEMP%\cf_libs.zip"
 set "TMPD=%TEMP%\cf_libs_zip"

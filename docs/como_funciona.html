@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<title>cflibs: como funciona (v0.4.0)</title>
+<title>cflibs: como funciona (v0.5.0)</title>
 <style>
 @page { size: A4; margin: 20mm 18mm 20mm 18mm; }
 body { font-family: "DejaVu Serif", Georgia, serif; font-size: 10.3pt; line-height: 1.45; color: #1d1d1d; }
@@ -38,7 +38,7 @@ li { margin: 1.5pt 0; }
 <h1>cflibs: como funciona</h1>
 <div class="sub">Pipeline DP-LIBS / CF-LIBS em Python, Fase A (consolidação em pacote)<br>
 Embrapa Instrumentação, Laboratório de Óptica (São Carlos-SP) · Autor: Ayrton (ICMC/USP) · Supervisor: Dr. Paulino Ribeiro Villas Boas<br>
-Versão do pacote 0.4.0 · 12 de dezembro de 2026 (meios, idioma, perfil do aparelho e pontuação de ambiguidades; seção 13) · branch <span class="mono">claude/project-thread-k4sjsj</span> do repositório <span class="mono">CF_LIBS</span></div>
+Versão do pacote 0.5.0 · 13 de dezembro de 2026 (Stark, resposta espectral, LTE, validação; seção 14) · branch <span class="mono">claude/project-thread-k4sjsj</span> do repositório <span class="mono">CF_LIBS</span></div>
 </div>
 
 <h2>1. Resumo</h2>
@@ -356,6 +356,30 @@ pytest</pre>
 <li>As intensidades experimentais incluíam o contínuo (cerca de 28 % no cobre): o casamento usa agora a intensidade líquida (ajuste Lorentziano ou espectro filtrado); o gráfico continua mostrando a altura bruta.</li>
 </ul>
 
+<h2 class="pb">14. Versão 0.5.0: física do plasma completa, resposta espectral e validação</h2>
+<p>Atualização de 13/12/2026.</p>
+
+<h3>14.1 Parâmetros Stark (<span class="mono">cflibs/stark.py</span>)</h3>
+<p>n<sub>e</sub> = (Δλ<sub>S</sub>/2w)·10¹⁶ cm⁻³ por linha (Griem 1974; Konjević 1999) e Hα por Δλ<sub>FWHM</sub> = 1,098 (n<sub>e</sub>/10¹⁷)<sup>0,67965</sup> nm (Gigosos et al. 2003). A tabela <span class="mono">data/stark.csv</span> traz <b>96 medidas de 40 linhas</b> (Cu I, Fe I, Si I, Si II, Ca II, Na I, Ni I, Pb I, C I, N I, O I) transcritas da revisão crítica de Konjević, Lesage, Fuhr e Wiese (2002), cada uma com T, n<sub>e</sub> da medida e acurácia (A ≤ 15 % a C ≤ 50 %). Com 3 ou mais temperaturas, w(T) é ajustada por lei de potência; fora da faixa medida não há extrapolação. Linhas ressonantes só entram no n<sub>e</sub> se não houver outra, porque a autoabsorção as alarga. Linhas recomendadas que não estão nessa revisão (Al, Mg, Ca I, Cu I 510–522 nm, K, Mn, Ti, Zn, Cr, Li, Sr, Ba) ficam com a largura vazia, para preencher com as revisões anteriores (Konjević e Wiese 1990) ou o STARK-B.</p>
+
+<h3>14.2 Resposta espectral (<span class="mono">cflibs/resposta.py</span>)</h3>
+<p>ε(λ) = (S<sub>lâmpada</sub> − S<sub>escuro</sub>) / (t<sub>int</sub> · L<sub>cert</sub>), com L<sub>cert</sub> em unidades de energia, normalizada pelo máximo e suavizada por mediana móvel. As áreas Lorentzianas são divididas por ε(λ) antes do Boltzmann; regiões com ε abaixo de 2 % do máximo ficam de fora. A curva fica guardada no perfil do aparelho (aba Calibração).</p>
+
+<h3>14.3 Critérios de LTE além do McWhirter</h3>
+<p>Cristoforetti et al. (2010): τ<sub>rel</sub> ≈ 6,3·10⁴/(n<sub>e</sub> f ⟨g⟩) ΔE (kT)<sup>1/2</sup> e<sup>ΔE/kT</sup> s e λ<sub>D</sub> ≈ 1,4·10¹²/n<sub>e</sub> (kT)<sup>3/4</sup> (ΔE/(M f ⟨g⟩))<sup>1/2</sup> e<sup>ΔE/2kT</sup> cm, com ⟨g⟩ = 0,2 e f calculado do A<sub>ki</sub> (f = 1,4992·10⁻¹⁴ λ² g<sub>k</sub>/g<sub>i</sub> A<sub>ki</sub>). A transição usada é a ressonante de maior ΔE de cada elemento. O critério temporal compara τ<sub>rel</sub> com o atraso de aquisição (ou com a taxa de variação de T e n<sub>e</sub>, se houver vários atrasos); o espacial compara λ<sub>D</sub> com o tamanho do plasma. Passa se a razão for ≤ 0,1. Estes são critérios de <b>equilíbrio</b>; a autoabsorção é outra hipótese (seção 10).</p>
+
+<h3>14.4 Valores padrão alterados (as seis sugestões)</h3>
+<table>
+<tr><th>Item</th><th>Antes</th><th>Agora</th></tr>
+<tr><td>Largura mínima na detecção</td><td>9 pontos (perdia Cu I 296,12)</td><td>7 pontos</td></tr>
+<tr><td>Filtro de outliers do ALIAS no k_sim (suplementar §D)</td><td>não havia</td><td>ligado: só entram linhas com I &lt; 5·L·ε, L = ΣI/Σε</td></tr>
+<tr><td>Nível de confiança CL = k_det·P_maj·P_SNR·P_ab (suplementar §E)</td><td>não havia</td><td>colunas CL, P_maj, P_SNR, P_ab; prior crustal (CRC) configurável ('nenhum' para ligas)</td></tr>
+<tr><td>Chance de acaso no k_completo</td><td>densidade global de picos</td><td>densidade local em ±5 nm, sem os picos do próprio elemento</td></tr>
+<tr><td>Pesos calibrados</td><td>escolhidos à mão</td><td><span class="mono">validacao.calibrar_logistica</span> (ridge); com o modelo, o resumo ganha prob_logistica</td></tr>
+<tr><td>Conjunto de validação</td><td>não havia</td><td>gabarito CSV, métricas, bootstrap por amostra; bases abertas em <span class="mono">docs/BASES_DE_TESTE.md</span></td></tr>
+</table>
+<p>No cobre real: 268 picos (antes 229), Cu I 296,12 detectada, Cu presente com k_completo 0,97 e k_det_alias 0,96 (antes 0,81, porque o filtro tira duas linhas fortes demais para o nível do elemento).</p>
+
 <h2>Referências</h2>
 <ol class="small">
 <li>Aragón C., Aguilera J. A. Characterization of laser induced plasmas by optical emission spectroscopy: A review of experiments and methods. <i>Spectrochim. Acta B</i> 63 (2008) 893–916.</li>
@@ -368,7 +392,10 @@ pytest</pre>
 <li>Edlén B. The refractive index of air. <i>Metrologia</i> 2 (1966) 71–80.</li>
 <li>El Sherbini A. M. et al. Evaluation of self-absorption coefficients of aluminum emission lines in laser-induced breakdown spectroscopy measurements. <i>Spectrochim. Acta B</i> 60 (2005) 1573–1579.</li>
 <li>Fritsch F. N., Carlson R. E. Monotone piecewise cubic interpolation. <i>SIAM J. Numer. Anal.</i> 17 (1980) 238–246.</li>
+<li>Gigosos M. A., González M. Á., Cardeñoso V. Computer simulated Balmer-alpha, -beta and -gamma Stark line profiles for non-equilibrium plasmas diagnostics. <i>Spectrochim. Acta B</i> 58 (2003) 1489–1504.</li>
+<li>Hilborn R. C. Einstein coefficients, cross sections, f values, dipole moments, and all that. <i>Am. J. Phys.</i> 50 (1982) 982–986.</li>
 <li>Griem H. R. <i>Spectral Line Broadening by Plasmas</i>. Academic Press, 1974.</li>
+<li>Konjević N., Lesage A., Fuhr J. R., Wiese W. L. Experimental Stark widths and shifts for spectral lines of neutral and ionized atoms (1989–2000). <i>J. Phys. Chem. Ref. Data</i> 31 (2002) 819–927.</li>
 <li>Konjević N. Plasma broadening and shifting of non-hydrogenic spectral lines: present status and applications. <i>Phys. Rep.</i> 316 (1999) 339–401.</li>
 <li>Kramida A., Ralchenko Yu., Reader J., NIST ASD Team. <i>NIST Atomic Spectra Database</i>. National Institute of Standards and Technology.</li>
 <li>Kuhn H. W. The Hungarian method for the assignment problem. <i>Naval Res. Logist. Q.</i> 2 (1955) 83–97.</li>
@@ -376,6 +403,7 @@ pytest</pre>
 <li>Noël C., Neoričić L., Alvarez-Llamas C., Cugerone A., Fabre C., Duponchel L., Motto-Ros V. Automated line identification for atomic spectroscopy (ALIAS): Application to LIBS imaging data processing. <i>Spectrochim. Acta B</i> 231 (2025) 107255.</li>
 <li>Olivero J. J., Longbothum R. L. Empirical fits to the Voigt line width: a brief review. <i>J. Quant. Spectrosc. Radiat. Transfer</i> 17 (1977) 233–236.</li>
 <li>Savitzky A., Golay M. J. E. Smoothing and differentiation of data by simplified least squares procedures. <i>Anal. Chem.</i> 36 (1964) 1627–1639.</li>
+<li>Van Regemorter H. Rate of collisional excitation in stellar atmospheres. <i>Astrophys. J.</i> 136 (1962) 906–915.</li>
 <li>Tognoni E. et al. Calibration-free laser-induced breakdown spectroscopy: state of the art. <i>Spectrochim. Acta B</i> 65 (2010) 1–14.</li>
 </ol>
 </body>

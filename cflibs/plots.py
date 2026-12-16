@@ -12,7 +12,8 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
 __all__ = ["figura_picos", "figura_correlacao", "figura_inspecao", "figura_filtros",
-           "figura_boltzmann", "figura_identificacao", "figura_lorentzianas", "figura_calibracao"]
+           "figura_boltzmann", "figura_identificacao", "figura_lorentzianas", "figura_calibracao",
+           "figura_resposta"]
 
 #: Cores fixas por elemento (ciclo qualitativo).
 _CORES = ["#1f77b4", "#d62728", "#2ca02c", "#9467bd", "#ff7f0e", "#17becf", "#8c564b",
@@ -250,4 +251,15 @@ def figura_calibracao(cal) -> go.Figure:
                                      name="±2σ", hoverinfo="skip"))
     fig.update_layout(title="Autocalibração de comprimento de onda", template="plotly_white",
                       xaxis_title="λ de referência (nm)", yaxis_title="λ_exp − λ_ref (nm)")
+    return fig
+
+
+def figura_resposta(resposta) -> go.Figure:
+    """Curva de eficiência relativa ε(λ) do espectrômetro."""
+    fig = go.Figure(go.Scatter(x=resposta.lambda_nm, y=resposta.eficiencia, mode="lines",
+                               line=dict(color="#2980b9"), name="ε(λ)"))
+    fig.add_hline(y=resposta.frac_min, line_dash="dot", line_color="#e74c3c",
+                  annotation_text="limite de confiança")
+    fig.update_layout(title="Resposta espectral (eficiência relativa)", template="plotly_white",
+                      xaxis_title="Comprimento de onda (nm)", yaxis_title="ε relativa", height=320)
     return fig

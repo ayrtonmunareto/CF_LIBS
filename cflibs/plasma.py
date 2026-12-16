@@ -25,6 +25,20 @@ w a meia largura de impacto eletrônico tabelada a 10¹⁶ cm⁻³.
 
 McWhirter (1965; Cristoforetti et al., 2010): n_e ≥ 1,6·10¹² T^{1/2} (ΔE)³ cm⁻³,
 T em K e ΔE em eV (maior salto de energia entre níveis adjacentes usados).
+
+Critérios de LTE para plasma transiente e não homogêneo (Cristoforetti et
+al., 2010, eqs. 9 e 11), necessários porque o McWhirter vale para plasma
+estacionário e homogêneo:
+
+    τ_rel ≈ 6,3·10⁴ / (n_e f ⟨g⟩) · ΔE (kT)^{1/2} exp(ΔE/kT)  s              (temporal)
+    λ_D   ≈ 1,4·10¹² / n_e · (kT)^{3/4} (ΔE / (M f ⟨g⟩))^{1/2} exp(ΔE/2kT)  cm  (espacial)
+
+com n_e em cm⁻³, ΔE e kT em eV, f a força de oscilador de absorção da
+transição de ressonância mais lenta, ⟨g⟩ ≈ 0,2 o fator de Gaunt efetivo
+(Van Regemorter, 1962) e M a massa atômica (u). O plasma precisa mudar
+pouco durante τ_rel (|Δ ln T| e |Δ ln n_e| ≪ 1) e ao longo de λ_D.
+Força de oscilador a partir do A_ki (Hilborn, 1982):
+f_ik = 1,4992·10⁻¹⁴ λ²(nm) (g_k/g_i) A_ki.
 """
 from __future__ import annotations
 
@@ -41,6 +55,8 @@ __all__ = [
     "pontos_boltzmann", "ajuste_boltzmann", "ajuste_saha_boltzmann",
     "densidade_stark", "fwhm_lorentz_de_voigt", "criterio_mcwhirter",
     "composicao_cflibs", "MASSA_ATOMICA",
+    "forca_oscilador", "tempo_relaxacao", "comprimento_difusao", "criterios_lte",
+    "transicao_lenta",
 ]
 
 K_B_EV = 8.617333262e-5          # eV/K
@@ -263,6 +279,119 @@ def criterio_mcwhirter(ne_cm3: float, T_eV: float, delta_E_eV: float) -> dict:
     """
     ne_min = 1.6e12 * float(eV_para_K(T_eV)) ** 0.5 * delta_E_eV**3
     return {"ne_minimo": ne_min, "ne": ne_cm3, "passa": bool(ne_cm3 >= ne_min)}
+
+
+def forca_oscilador(lambda_nm, Aki, gk, gi):
+    """Força de oscilador de absorção f_ik a partir de A_ki (Hilborn, 1982).
+
+    f_ik = 1,4992·10⁻¹⁴ λ²(nm) (g_k/g_i) A_ki, com A_ki em s⁻¹.
+    """
+    return 1.4992e-14 * np.asarray(lambda_nm, float) ** 2 * (np.asarray(gk, float)
+                                                             / np.asarray(gi, float)) * np.asarray(Aki, float)
+
+
+def tempo_relaxacao(ne_cm3, T_eV, delta_E_eV, f, gaunt: float = 0.2):
+    """Tempo de relaxação ao equilíbrio (Cristoforetti et al., 2010, eq. 9), em s."""
+    ne, T, dE = (np.asarray(x, float) for x in (ne_cm3, T_eV, delta_E_eV))
+    return 6.3e4 / (ne * np.asarray(f, float) * gaunt) * dE * np.sqrt(T) * np.exp(dE / T)
+
+
+def comprimento_difusao(ne_cm3, T_eV, delta_E_eV, f, massa_u, gaunt: float = 0.2):
+    """Distância de difusão durante τ_rel (Cristoforetti et al., 2010, eq. 11), em cm."""
+    ne, T, dE = (np.asarray(x, float) for x in (ne_cm3, T_eV, delta_E_eV))
+    return (1.4e12 / ne * T ** 0.75 * np.sqrt(dE / (np.asarray(massa_u, float) * np.asarray(f, float) * gaunt))
+            * np.exp(dE / (2 * T)))
+
+
+def transicao_lenta(linhas: pd.DataFrame, niveis: pd.DataFrame | None = None) -> dict | None:
+    """Transição de ressonância mais lenta de uma espécie (maior ΔE, E_i = 0).
+
+    Cristoforetti et al. (2010) usam a transição de ressonância entre o
+    fundamental e o primeiro excitado, a mais lenta para equilibrar; sem
+    níveis completos, toma-se a linha ressonante (E_i ≈ 0) de maior ΔE na
+    tabela, o caso mais exigente. ``g_i`` vem da coluna ``gi`` ou, na
+    falta dela, do nível fundamental em ``niveis``.
+
+    Returns
+    -------
+    dict or None
+        ``lambda_nm``, ``delta_E_eV``, ``f`` e ``especie``; None se não há
+        linha ressonante com A_ki.
+    """
+    if linhas.empty or "Ei_eV" not in linhas:
+        return None
+    r = linhas[(linhas["Ei_eV"].abs() < 1e-3) & linhas["Aki"].notna() & (linhas["Aki"] > 0)]
+    if r.empty:
+        return None
+    r = r.loc[[r["Ek_eV"].idxmax()]].iloc[0]
+    gi = r.get("gi", np.nan)
+    if not np.isfinite(gi) and niveis is not None and not niveis.empty:
+        gi = float(niveis.loc[niveis["E_eV"].abs().idxmin(), "g"])
+    if not np.isfinite(gi):
+        return None
+    f = float(forca_oscilador(r["wavelength_nm"], r["Aki"], r["gk"], gi))
+    return {"especie": r.get("especie", ""), "lambda_nm": float(r["wavelength_nm"]),
+            "delta_E_eV": float(r["Ek_eV"]), "f": f}
+
+
+def criterios_lte(ne_cm3: float, T_eV: float, delta_E_eV: float, f: float, massa_u: float,
+                  escala_tempo_s: float | None = None, escala_comprimento_mm: float | None = 1.0,
+                  gaunt: float = 0.2, tolerancia: float = 0.1,
+                  serie_t_s=None, serie_T_eV=None, serie_ne_cm3=None) -> dict:
+    """McWhirter + critérios temporal e espacial de Cristoforetti et al. (2010).
+
+    Parameters
+    ----------
+    ne_cm3, T_eV : float
+        Estado do plasma no atraso medido.
+    delta_E_eV, f : float
+        ΔE e força de oscilador da transição mais lenta
+        (:func:`transicao_lenta`).
+    massa_u : float
+        Massa atômica (u).
+    escala_tempo_s : float, optional
+        Tempo característico de variação do plasma. Sem série temporal, usa-se
+        o próprio atraso de aquisição como estimativa (T e n_e mudam numa
+        escala da ordem do tempo decorrido desde o pulso). O critério passa
+        se τ_rel / escala ≤ ``tolerancia``.
+    escala_comprimento_mm : float, default 1
+        Comprimento de variação de T e n_e (tamanho do plasma, ~1 mm em
+        LIBS). Passa se λ_D / escala ≤ ``tolerancia``.
+    serie_t_s, serie_T_eV, serie_ne_cm3 : array_like, optional
+        Medidas em vários atrasos; se dadas, a variação relativa durante
+        τ_rel é estimada pelas derivadas de ln T e ln n_e (diferenças finitas)
+        e substitui a estimativa por ``escala_tempo_s``.
+    tolerancia : float, default 0.1
+        Variação relativa máxima aceita ("≪ 1").
+
+    Returns
+    -------
+    dict
+        ``tau_rel_s``, ``lambda_difusao_mm``, ``variacao_temporal``,
+        ``razao_espacial``, ``passa_temporal``, ``passa_espacial`` (None se
+        não avaliável) e o McWhirter (``ne_minimo``, ``passa_mcwhirter``).
+    """
+    tau = float(tempo_relaxacao(ne_cm3, T_eV, delta_E_eV, f, gaunt))
+    lam_mm = float(comprimento_difusao(ne_cm3, T_eV, delta_E_eV, f, massa_u, gaunt)) * 10
+    var_t = None
+    if serie_t_s is not None and serie_T_eV is not None and len(serie_t_s) >= 2:
+        t = np.asarray(serie_t_s, float)
+        o = np.argsort(t)
+        dlnT = np.gradient(np.log(np.asarray(serie_T_eV, float)[o]), t[o])
+        taxa = np.abs(dlnT)
+        if serie_ne_cm3 is not None:
+            taxa = np.maximum(taxa, np.abs(np.gradient(np.log(np.asarray(serie_ne_cm3, float)[o]), t[o])))
+        var_t = float(np.max(taxa) * tau)
+    elif escala_tempo_s and escala_tempo_s > 0:
+        var_t = tau / float(escala_tempo_s)
+    razao = lam_mm / escala_comprimento_mm if escala_comprimento_mm else None
+    mcw = criterio_mcwhirter(ne_cm3, T_eV, delta_E_eV)
+    return {"tau_rel_s": tau, "lambda_difusao_mm": lam_mm, "variacao_temporal": var_t,
+            "razao_espacial": razao,
+            "passa_temporal": None if var_t is None else bool(var_t <= tolerancia),
+            "passa_espacial": None if razao is None else bool(razao <= tolerancia),
+            "ne_minimo": mcw["ne_minimo"], "passa_mcwhirter": mcw["passa"],
+            "delta_E_eV": delta_E_eV, "f": f, "gaunt": gaunt, "tolerancia": tolerancia}
 
 
 def composicao_cflibs(resultado: ResultadoBoltzmann, ne_cm3: float,

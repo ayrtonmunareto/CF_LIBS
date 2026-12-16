@@ -34,7 +34,7 @@ CANDIDATOS_PADRAO = ["Al", "Ba", "C", "Ca", "Cr", "Cu", "Fe", "H", "K", "Li", "M
 
 def _det_padrao():
     return {"janela_derivada": 13, "ordem": 3, "altura_rel": 0.005, "proeminencia_rel": 0.01,
-            "largura_min": 9, "distancia": 5, "refino": 5}
+            "largura_min": 7, "distancia": 5, "refino": 5}
 
 
 def _fwhm_padrao():
@@ -137,6 +137,17 @@ class Configuracao:
     pesos_ambiguidade : dict
         Pesos do critério ``'pontuacao'`` (ver
         :data:`cflibs.matching.PESOS_AMBIGUIDADE`).
+    filtro_outliers_alias : bool
+        Filtro de linhas fortes demais no k_sim (ALIAS, suplementar §D).
+    janela_densidade_nm : float or None
+        Meia janela da densidade local de picos usada na chance de acaso do
+        k_completo; ``None`` volta à densidade global.
+    prior_abundancia : str or dict
+        Prior P_ab do nível de confiança CL do ALIAS: ``'crosta'``,
+        ``'nenhum'`` ou ``{El: P}`` por matriz.
+    modelo_logistico : dict or None
+        Modelo de :func:`cflibs.validacao.calibrar_logistica`; se dado, o
+        resumo ganha ``prob_logistica`` (probabilidade calibrada de presença).
     """
 
     tolerancia: float = 0.2
@@ -173,6 +184,10 @@ class Configuracao:
     perfil_instrumento: dict | None = None
     intensidade_liquida: bool = True
     pesos_ambiguidade: dict = field(default_factory=lambda: dict(PESOS_AMBIGUIDADE))
+    filtro_outliers_alias: bool = True
+    janela_densidade_nm: float | None = 5.0
+    prior_abundancia: str | dict = "crosta"
+    modelo_logistico: dict | None = None
 
     # ---- persistência -------------------------------------------------
     def para_dict(self) -> dict:
@@ -358,7 +373,7 @@ def _avaliar_elemento(el, p, medias, lmin, lmax, cfg, tol=None, Te_eV=None, cal=
     corr["Suspeita_Autoabsorcao"] = corr["Experimental_nm"].isin(escala["suspeitas_autoabsorcao"])
     corr["Delta_nm"] = corr["Experimental_nm"] - corr["Simulado_nm"]
     kp = kdet.kdet_projeto(corr, psim, p, tol, limiar_critico=cfg.limiar_critico)
-    ka = kdet.kdet_alias(corr, psim, (lmin, lmax), tol)
+    ka = kdet.kdet_alias(corr, psim, (lmin, lmax), tol, filtro_outliers=cfg.filtro_outliers_alias)
     kp = {("status_projeto" if k == "status" else k): v for k, v in kp.items()}
     res = {"Elemento": el,
            "presente_alias": ka["presente"], "k_det_alias": ka["k_det_alias"],
@@ -398,9 +413,17 @@ def _avaliar_todos(elementos, p, medias, lmin, lmax, cfg, tol, Te_eV, ruido, sig
         kc = kdet.kdet_completo(
             corr, por_elemento[el]["picos_simulados"], p, (lmin, lmax), tol, sigma, ruido,
             por_elemento[el]["escala"]["fator"] if por_elemento[el]["escala"]["encontrado"] else None,
-            comp, cfg.peso_compartilhado, cfg.limiar_presenca)
+            comp, cfg.peso_compartilhado, cfg.limiar_presenca,
+            janela_densidade_nm=cfg.janela_densidade_nm, filtro_outliers=cfg.filtro_outliers_alias)
         por_elemento[el]["kdet_completo"] = kc
         r.update(kc)
+        r.update(kdet.nivel_confianca_alias(
+            r["k_det_alias"], kc["forte_encontrada"], kc.get("I_forte_exp", np.nan),
+            3.0 * ruido if ruido else np.nan, el, cfg.prior_abundancia))
+        if cfg.modelo_logistico:
+            from . import validacao
+
+            r["prob_logistica"] = validacao.aplicar_logistica(cfg.modelo_logistico, r)
         if cfg.criterio_presenca == "completo":
             r["presente"] = kc["presente_completo"]
         elif cfg.criterio_presenca == "alias":
@@ -755,8 +778,12 @@ def analisar_plasma(
     tolerancia: float = 0.05,
     janela: tuple[float, float] = (200.0, 900.0),
     saida=None,
+    resposta=None,
+    tabela_stark=None,
+    atraso_s: float | None = None,
+    escala_comprimento_mm: float = 1.0,
 ) -> dict:
-    """Fase B: temperatura, densidade eletrônica, McWhirter e composição CF-LIBS.
+    """Fase B: temperatura, densidade eletrônica, LTE e composição CF-LIBS.
 
     Parameters
     ----------
@@ -784,12 +811,24 @@ def analisar_plasma(
         Faixa espectral para baixar linhas.
     saida : str or Path, optional
         Pasta para ``linhas_boltzmann.csv`` e ``plasma.csv``.
+    resposta : resposta.RespostaEspectral, optional
+        Eficiência do espectrômetro; as áreas são divididas por ε(λ) antes do
+        Boltzmann e linhas onde ε não é confiável ficam de fora.
+    tabela_stark : pandas.DataFrame, optional
+        Tabela de :func:`stark.carregar_tabela_stark`. Usada quando ``stark``
+        e ``ne_cm3`` não são dados: toda linha casada com w (ou Hα) entra, e
+        n_e é a mediana.
+    atraso_s : float, optional
+        Atraso de aquisição; escala de tempo do critério temporal de LTE.
+    escala_comprimento_mm : float, default 1
+        Escala espacial do critério de difusão (tamanho do plasma).
 
     Returns
     -------
     dict
         ``boltzmann`` (:class:`plasma.ResultadoBoltzmann`), ``ne_cm3``,
-        ``mcwhirter``, ``composicao``, ``linhas`` e ``deslocamento_nm``.
+        ``mcwhirter``, ``lte`` (por elemento), ``ne_por_linha``,
+        ``composicao``, ``linhas`` e ``deslocamento_nm``.
     """
     from . import atomic, plasma
 
@@ -801,7 +840,10 @@ def analisar_plasma(
         casadas.append(c)
     linhas = pd.concat(casadas, ignore_index=True)
     linhas["Area_Lorentziana"] = linhas["Area_Lorentziana_exp"]
-    usar = linhas["Area_Lorentziana"] > 0
+    if resposta is not None:
+        linhas["Eficiencia"] = resposta.avaliar(linhas["wavelength_nm"])
+        linhas["Area_Lorentziana"] = linhas["Area_Lorentziana_exp"] / linhas["Eficiencia"]
+    usar = linhas["Area_Lorentziana"].fillna(0) > 0
     if excluir_ressonantes and "Ei_eV" in linhas:
         usar &= linhas["Ei_eV"].fillna(1) > 1e-3
     if excluir_nm:
@@ -809,9 +851,24 @@ def analisar_plasma(
     linhas["Usada_Boltzmann"] = usar
     bolt = plasma.ajuste_boltzmann(linhas[usar])
 
+    ne_linhas = pd.DataFrame()
+    if ne_cm3 is None and not stark and tabela_stark is not None:
+        from . import stark as _stark
+
+        ne_linhas = _stark.densidades_por_linha(linhas, tabela_stark, bolt.T_K, fwhm_instrumental_nm)
+        ne_linhas = ne_linhas[np.isfinite(ne_linhas["ne_cm3"])]
+        if ne_linhas.empty:
+            raise ValueError("Nenhuma linha casada tem w na tabela de Stark (preencha w_nm).")
+        # linhas ressonantes alargam por autoabsorção e superestimam n_e: só entram
+        # se não houver outra (El Sherbini et al., 2005)
+        nao_res = ne_linhas[~ne_linhas["ressonante"]]
+        ne_linhas["Usada"] = ~ne_linhas["ressonante"] if not nao_res.empty else True
+        if nao_res.empty:
+            warnings.warn("Só linhas ressonantes têm w: n_e pode estar superestimada por autoabsorção.")
+        ne_cm3 = float(ne_linhas.loc[ne_linhas["Usada"], "ne_cm3"].median())
     if ne_cm3 is None:
         if not stark:
-            raise ValueError("Informe ne_cm3 ou o dicionário 'stark' {λ: w} com referência.")
+            raise ValueError("Informe ne_cm3, o dicionário 'stark' {λ: w} ou a tabela_stark.")
         vals = []
         for lam, w in stark.items():
             m = (linhas["wavelength_nm"] - lam).abs() < 1e-3
@@ -827,6 +884,18 @@ def analisar_plasma(
     dE = float((usadas["Ek_eV"] - usadas.get("Ei_eV", 0)).max())
     mcw = plasma.criterio_mcwhirter(ne_cm3, bolt.T_eV, dE)
     niveis = {(el, i): atomic.carregar_niveis(el, i) for el in elementos for i in (1, 2)}
+    lte = []
+    for el in elementos:
+        lin_el = linhas[linhas["especie"].astype(str).str.split().str[0] == el]
+        neutras = lin_el[lin_el["especie"].astype(str).str.endswith(" I")]
+        tr = plasma.transicao_lenta(neutras if not neutras.empty else lin_el, niveis[(el, 1)])
+        if tr is None:
+            continue
+        c = plasma.criterios_lte(ne_cm3, bolt.T_eV, tr["delta_E_eV"], tr["f"],
+                                 plasma.MASSA_ATOMICA.get(el, np.nan), escala_tempo_s=atraso_s,
+                                 escala_comprimento_mm=escala_comprimento_mm)
+        lte.append({"Elemento": el, "linha_nm": tr["lambda_nm"], **c})
+    lte = pd.DataFrame(lte)
     comp = plasma.composicao_cflibs(bolt, ne_cm3, niveis)
     if saida is not None:
         out = Path(saida)
@@ -837,5 +906,10 @@ def analisar_plasma(
                        **{f"deslocamento_{k}_nm": v for k, v in deslocs.items()}}]
                      ).to_csv(out / "plasma.csv", index=False)
         comp.to_csv(out / "composicao.csv", index=False)
-    return {"boltzmann": bolt, "ne_cm3": ne_cm3, "mcwhirter": mcw, "composicao": comp,
+        if not lte.empty:
+            lte.to_csv(out / "criterios_lte.csv", index=False)
+        if not ne_linhas.empty:
+            ne_linhas.to_csv(out / "ne_por_linha.csv", index=False)
+    return {"boltzmann": bolt, "ne_cm3": ne_cm3, "mcwhirter": mcw, "lte": lte,
+            "ne_por_linha": ne_linhas, "composicao": comp,
             "linhas": linhas, "deslocamento_nm": deslocs}

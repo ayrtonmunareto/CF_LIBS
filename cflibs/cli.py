@@ -93,14 +93,32 @@ def _cmd_plasma(a) -> int:
 
     picos = pd.read_csv(a.picos)
     stark = dict(zip(a.stark[0::2], a.stark[1::2])) if a.stark else None
+    tabela = None
+    if a.tabela_stark:
+        from .stark import carregar_tabela_stark
+
+        tabela = carregar_tabela_stark(a.tabela_stark)
+    resp = None
+    if a.perfil:
+        from .instrumento import PerfilInstrumento
+
+        resp = PerfilInstrumento.carregar(a.perfil).obter_resposta()
+        if resp is None:
+            print("Aviso: o perfil não tem resposta espectral; áreas não corrigidas.")
     r = analisar_plasma(picos, a.elementos, ne_cm3=a.ne, stark=stark,
                         fwhm_instrumental_nm=a.fwhm_inst,
-                        excluir_ressonantes=not a.incluir_ressonantes, saida=a.saida)
+                        excluir_ressonantes=not a.incluir_ressonantes, saida=a.saida,
+                        resposta=resp, tabela_stark=tabela,
+                        atraso_s=a.atraso_us * 1e-6 if a.atraso_us else None,
+                        escala_comprimento_mm=a.tamanho_mm)
     b = r["boltzmann"]
     print(f"T = {b.T_eV:.3f} ± {b.sigma_T_eV:.3f} eV ({b.T_K:.0f} K), R² = {b.r2:.3f}, "
           f"{int(r['linhas']['Usada_Boltzmann'].sum())} linhas")
     print(f"n_e = {r['ne_cm3']:.3g} cm⁻³; McWhirter: mínimo {r['mcwhirter']['ne_minimo']:.3g} -> "
           f"{'passa' if r['mcwhirter']['passa'] else 'NÃO passa'}")
+    if not r["lte"].empty:
+        print(r["lte"][["Elemento", "linha_nm", "tau_rel_s", "lambda_difusao_mm", "passa_temporal",
+                        "passa_espacial"]].to_string(index=False))
     print(r["composicao"].to_string(index=False))
     return 0
 
@@ -193,6 +211,10 @@ def main(argv=None) -> int:
     pp.add_argument("--ne", type=float, help="densidade eletrônica conhecida (cm⁻³)")
     pp.add_argument("--stark", type=float, nargs="+", metavar="λ w",
                     help="pares λ_nm w_nm (parâmetro de impacto a 1e16 cm⁻³, com referência)")
+    pp.add_argument("--tabela-stark", help="CSV de Stark preenchido (modelo em cflibs/data/stark.csv)")
+    pp.add_argument("--perfil", help="perfil do aparelho (.json) com a resposta espectral")
+    pp.add_argument("--atraso-us", type=float, help="atraso de aquisição (µs), critério temporal de LTE")
+    pp.add_argument("--tamanho-mm", type=float, default=1.0, help="tamanho do plasma (mm), critério espacial")
     pp.add_argument("--fwhm-inst", type=float, default=0.0)
     pp.add_argument("--incluir-ressonantes", action="store_true")
     pp.add_argument("-o", "--saida", default="resultados")

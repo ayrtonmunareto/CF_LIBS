@@ -57,6 +57,9 @@ class PerfilInstrumento:
     tol_max_nm: float = 0.2
     calibracoes: list = field(default_factory=list)
     observacao: str = ""
+    #: Eficiência relativa do espectrômetro (:class:`resposta.RespostaEspectral`
+    #: em forma de dicionário); medida com lâmpada calibrada.
+    resposta: dict | None = None
 
     # ------------------------------------------------------------------
     @property
@@ -166,11 +169,23 @@ class PerfilInstrumento:
     @classmethod
     def de_dict(cls, d: dict) -> "PerfilInstrumento":
         nomes = {f.name for f in fields(cls)}
-        d = {k: (np.nan if v is None else v) for k, v in d.items() if k in nomes}
+        d = {k: (np.nan if v is None and k != "resposta" else v) for k, v in d.items() if k in nomes}
         p = cls(**d)
         if p.calibracoes:
             p._recalcular()
         return p
+
+    def definir_resposta(self, resposta) -> None:
+        """Guarda a curva de eficiência (``RespostaEspectral`` ou None)."""
+        self.resposta = None if resposta is None else resposta.para_dict()
+
+    def obter_resposta(self):
+        """Curva de eficiência como :class:`resposta.RespostaEspectral` (ou None)."""
+        if not self.resposta:
+            return None
+        from .resposta import RespostaEspectral
+
+        return RespostaEspectral.de_dict(self.resposta)
 
     def salvar(self, caminho) -> None:
         Path(caminho).write_text(json.dumps(self.para_dict(), indent=2, ensure_ascii=False), encoding="utf-8")
@@ -192,6 +207,8 @@ class PerfilInstrumento:
             ("Tolerância em λ_c", self.tolerancia(), "nm"),
             ("FWHM instrumental", self.fwhm_instrumental_nm, "nm"),
             ("Poder de resolução", self.poder_resolucao, ""),
+            ("Resposta espectral", (f"{self.resposta['lambda_nm'][0]:.0f}–{self.resposta['lambda_nm'][-1]:.0f} nm"
+                                    if self.resposta else "não medida"), ""),
             ("Observação", self.observacao, ""),
         ]
         return pd.DataFrame(itens, columns=["Parametro", "Valor", "Unidade"])

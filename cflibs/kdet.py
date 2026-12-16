@@ -22,7 +22,8 @@ import numpy as np
 import pandas as pd
 
 __all__ = ["kdet_projeto", "kdet_alias", "kdet_completo", "classificar", "classificar_confianca",
-           "PESOS_PADRAO", "PESOS_NOTEBOOK"]
+           "PESOS_PADRAO", "PESOS_NOTEBOOK", "filtrar_outliers", "prior_abundancia",
+           "nivel_confianca_alias", "ABUNDANCIA_CROSTA_PCT", "densidade_local"]
 
 #: Pesos do notebook (0,15/0,15/0,15/0,20/0,15/0,20) multiplicados por 0,9
 #: para abrir espaço ao S_W com 0,10 (decisão de 07/12/2026). Soma = 1.
@@ -173,6 +174,8 @@ def kdet_alias(
     janela: tuple[float, float],
     delta_lambda: float = 0.2,
     limiar: float = 0.5,
+    filtro_outliers: bool = True,
+    fator_outlier: float = 5.0,
 ) -> dict:
     """k_det do ALIAS (Noël et al., 2025, eqs. 3–6).
 
@@ -196,6 +199,11 @@ def kdet_alias(
         Δλ da eq. 5; aqui igual à tolerância de casamento.
     limiar : float, default 0.5
         C_th do ALIAS.
+    filtro_outliers : bool, default True
+        Filtro do material suplementar do ALIAS (seção D): com o nível
+        L = Σ I / Σ ε (média de I/ε ponderada por ε), só entram no cosseno
+        as linhas com I < ``fator_outlier``·L·ε. Tira linhas fracas do
+        elemento somadas a linhas fortes de outro.
     """
     vis = picos_sim[(picos_sim["wavelength"] >= janela[0]) & (picos_sim["wavelength"] <= janela[1])]
     n = len(correlacao)
@@ -204,14 +212,98 @@ def kdet_alias(
                 "presente": False, "N": n}
     eps = correlacao["Intensidade_Sim"].to_numpy(float)
     inten = correlacao["Intensidade_Exp"].to_numpy(float)
-    k_sim = float(eps @ inten / (np.linalg.norm(eps) * np.linalg.norm(inten)))
+    manter = filtrar_outliers(eps, inten, fator_outlier) if filtro_outliers else np.ones(n, bool)
+    e_k, i_k = eps[manter], inten[manter]
+    nk = np.linalg.norm(e_k) * np.linalg.norm(i_k)
+    k_sim = float(e_k @ i_k / nk) if nk > 0 else 0.0
     k_rate = float(eps.sum() / vis["intensity"].sum())
     # Escolhas manuais fora da janela davam k_shift negativo: limita a [0, 1].
     shift = np.clip(1 - correlacao["Erro_Absoluto"].to_numpy(float) / delta_lambda, 0.0, 1.0)
     k_shift = float(np.average(shift, weights=eps)) if eps.sum() > 0 else float(shift.mean())
     k = k_rate * (k_shift / n + (n - 1) / n * k_sim)
     return {"k_sim": k_sim, "k_rate": k_rate, "k_shift": k_shift,
-            "k_det_alias": float(k), "presente": bool(k > limiar), "N": n}
+            "k_det_alias": float(k), "presente": bool(k > limiar), "N": n,
+            "N_outliers": int((~manter).sum())}
+
+
+def filtrar_outliers(eps, inten, fator: float = 5.0) -> np.ndarray:
+    """Máscara das linhas mantidas no k_sim (ALIAS, material suplementar §D).
+
+    Nível L = Σ I / Σ ε; mantém I < fator·L·ε. Se o filtro tiraria todas as
+    linhas, mantém todas.
+    """
+    eps = np.asarray(eps, float)
+    inten = np.asarray(inten, float)
+    if eps.sum() <= 0 or len(eps) < 2:
+        return np.ones(len(eps), bool)
+    nivel = inten.sum() / eps.sum()
+    m = inten < fator * nivel * eps
+    return m if m.any() else np.ones(len(eps), bool)
+
+
+#: Abundância na crosta continental (% em massa), CRC Handbook of Chemistry and
+#: Physics, "Abundance of elements in the earth's crust and in the sea" (Rumble,
+#: ed., 2019). Usada só pelo prior P_ab do ALIAS.
+ABUNDANCIA_CROSTA_PCT = {
+    "O": 46.1, "Si": 28.2, "Al": 8.23, "Fe": 5.63, "Ca": 4.15, "Na": 2.36, "Mg": 2.33,
+    "K": 2.09, "Ti": 0.565, "H": 0.14, "P": 0.105, "Mn": 0.095, "F": 0.0585, "Ba": 0.0425,
+    "Sr": 0.037, "S": 0.035, "C": 0.02, "Zr": 0.0165, "V": 0.012, "Cl": 0.0145,
+    "Cr": 0.0102, "Rb": 0.009, "Ni": 0.0084, "Zn": 0.007, "Ce": 0.00665, "Cu": 0.006,
+    "Nd": 0.00415, "La": 0.0039, "Y": 0.0033, "Co": 0.0025, "Sc": 0.0022, "Li": 0.002,
+    "N": 0.0019, "Nb": 0.002, "Ga": 0.0019, "Pb": 0.0014, "B": 0.001, "Th": 0.00096,
+    "Pr": 0.00092, "Sm": 0.000705, "Gd": 0.00062, "Dy": 0.00052, "Er": 0.00035,
+    "Yb": 0.00032, "Hf": 0.0003, "Cs": 0.0003, "Be": 0.00028, "Sn": 0.00023, "Eu": 0.0002,
+    "U": 0.00027, "Ta": 0.0002, "As": 0.00018, "Ge": 0.00015, "Mo": 0.00012, "W": 0.000125,
+    "Ho": 0.00013, "Tb": 0.00012, "Tl": 0.000085, "Tm": 0.000052, "Lu": 0.00008,
+    "Sb": 0.00002, "I": 0.000045, "Bi": 0.0000085, "Cd": 0.000015, "In": 0.000025,
+    "Ag": 0.0000075, "Se": 0.000005, "Hg": 0.0000085, "Pd": 0.0000015, "Pt": 0.0000005,
+    "Au": 0.0000004, "Te": 0.0000001, "Rh": 0.0000001, "Re": 0.00000007, "Ir": 0.0000001,
+    "Os": 0.00000015, "Ru": 0.0000001,
+}
+
+
+def prior_abundancia(elemento: str, prior: str | dict = "crosta") -> float:
+    """P_ab do ALIAS (material suplementar §E).
+
+    ``'crosta'``: 1 se a abundância crustal > 0,01 %, 0,5 se < 10⁻⁶ %, 0,75
+    no meio (Noël et al., 2025). ``'nenhum'``: 1 para todos (ligas e amostras
+    em que a crosta não é referência). Um dicionário ``{El: P}`` define um
+    prior por matriz; elementos ausentes recebem 0,75.
+    """
+    if isinstance(prior, dict):
+        return float(prior.get(elemento, 0.75))
+    if prior == "nenhum":
+        return 1.0
+    a = ABUNDANCIA_CROSTA_PCT.get(elemento)
+    if a is None:
+        return 0.75
+    return 1.0 if a > 0.01 else (0.5 if a < 1e-6 else 0.75)
+
+
+def nivel_confianca_alias(k_det: float, forte_encontrada: bool, i_forte_exp: float,
+                          limiar_intensidade: float, elemento: str,
+                          prior: str | dict = "crosta") -> dict:
+    """CL = k_det · P_maj · P_SNR · P_ab (ALIAS, material suplementar §E).
+
+    * P_maj = 1 se a linha mais forte prevista foi detectada, senão 0,5;
+    * P_SNR = Φ(I/I_th), Φ a distribuição normal acumulada, I a intensidade
+      da linha detectada mais forte do elemento e I_th o limiar de detecção;
+    * P_ab = :func:`prior_abundancia`.
+
+    O CL é um produto de fatores heurísticos, não uma probabilidade
+    calibrada; serve de variável para a calibração logística
+    (:mod:`cflibs.validacao`).
+    """
+    from scipy.stats import norm
+
+    p_maj = 1.0 if forte_encontrada else 0.5
+    if limiar_intensidade and np.isfinite(limiar_intensidade) and limiar_intensidade > 0 \
+            and np.isfinite(i_forte_exp):
+        p_snr = float(norm.cdf(i_forte_exp / limiar_intensidade))
+    else:
+        p_snr = 1.0
+    p_ab = prior_abundancia(elemento, prior)
+    return {"CL": float(k_det * p_maj * p_snr * p_ab), "P_maj": p_maj, "P_SNR": p_snr, "P_ab": p_ab}
 
 
 def classificar_confianca(k: float, n: int, forte_encontrada: bool, limiar: float = 0.5) -> str:
@@ -244,6 +336,9 @@ def kdet_completo(
     peso_compartilhado: float = 0.5,
     limiar: float = 0.5,
     n_sigma_deteccao: float = 3.0,
+    janela_densidade_nm: float | None = 5.0,
+    filtro_outliers: bool = True,
+    fator_outlier: float = 5.0,
 ) -> dict:
     """k_det completo: ALIAS (eq. 6) com as correções da autocalibração.
 
@@ -255,12 +350,18 @@ def kdet_completo(
       detecção, IUPAC). Em seguida é corrigido pela chance de um casamento
       ao acaso, ``p₀ = 1 − exp(−ρ·2Δλ)`` (ρ = picos experimentais por nm,
       processo de Poisson), na forma do κ de Cohen (1960):
-      ``(k_rate − p₀)/(1 − p₀)``;
+      ``(k_rate − p₀)/(1 − p₀)``. Com ``janela_densidade_nm``, ρ é a
+      densidade **local** de picos em ±janela de cada linha detectável
+      (sem contar os picos já atribuídos ao próprio elemento) e p₀ é a média
+      ponderada por ε dos p₀ de cada linha: no UV de solos a densidade é
+      várias vezes a média global e o acaso fica subestimado;
     * ``k_shift*`` – média ponderada por ε de ``exp(−Δ²/2σ²)`` (gaussiana)
       com σ = incerteza de posição medida na autocalibração (piso Δλ/4); a
       versão linear do ALIAS trata 0,01 e 0,1 nm quase igual quando Δλ = 0,2;
     * ``k_sim*`` – cosseno da eq. 3 sem as linhas com suspeita de
-      autoabsorção (achatadas pelo plasma, distorcem a forma);
+      autoabsorção (achatadas pelo plasma, distorcem a forma) e, com
+      ``filtro_outliers``, sem as linhas fortes demais para o nível do
+      elemento (:func:`filtrar_outliers`, ALIAS suplementar §D);
     * ``k_rank`` – correlação de Spearman entre ε e I_exp (ordem das linhas,
       robusta a erro de resposta espectral), truncada em 0;
     * ``k_int`` – ``1 − (1 − peso_compartilhado)·f``, com f a fração de ε em
@@ -328,8 +429,18 @@ def kdet_completo(
     k_rate = min(k_rate, 1.0)
     # chance de casar ao acaso (Poisson)
     largura = max(janela[1] - janela[0], 1e-9)
-    rho = len(picos_exp) / largura
-    p0 = float(1 - np.exp(-rho * 2 * tolerancia))
+    if janela_densidade_nm:
+        # picos já atribuídos a este elemento não contam como "fundo" de acaso
+        lp = picos_exp["Wavelength"].to_numpy(float)
+        lp = lp[~np.isin(np.round(lp, 6), np.round(c["Experimental_nm"].to_numpy(float), 6))]
+        rho_i = densidade_local(lp, lam_det, janela_densidade_nm, janela)
+        p0_i = 1 - np.exp(-rho_i * 2 * tolerancia)
+        w_det = eps_v[det]
+        p0 = float(np.average(p0_i, weights=w_det)) if w_det.sum() > 0 else float(p0_i.mean())
+        rho = float(np.average(rho_i, weights=w_det)) if w_det.sum() > 0 else float(rho_i.mean())
+    else:
+        rho = len(picos_exp) / largura
+        p0 = float(1 - np.exp(-rho * 2 * tolerancia))
     k_rate_c = max(0.0, (k_rate - p0) / (1 - p0)) if p0 < 1 else 0.0
     forte = float(lam_v[np.argmax(eps_v)])
     forte_ok = bool(np.any(np.abs(c["Simulado_nm"].to_numpy(float) - forte) <= 1e-6))
@@ -342,6 +453,10 @@ def kdet_completo(
     k_shift = float(np.average(g, weights=eps_c)) if eps_c.sum() > 0 else float(g.mean())
 
     # forma (sem autoabsorção)
+    if filtro_outliers:
+        novo = boas & filtrar_outliers(eps_c, i_c, fator_outlier)
+        if novo.any():   # o filtro nunca esvazia o conjunto já sem autoabsorção
+            boas = novo
     e_b, i_b = eps_c[boas], i_c[boas]
     nb = np.linalg.norm(e_b) * np.linalg.norm(i_b)
     k_sim = float(e_b @ i_b / nb) if nb > 0 else 0.0
@@ -369,4 +484,19 @@ def kdet_completo(
             "k_rate_det": k_rate_c, "k_rate_bruto": k_rate, "p_acaso": p0,
             "k_shift_g": k_shift, "k_sim_sa": k_sim, "k_rank": k_rank, "k_int": k_int,
             "N_detectaveis": int(det.sum()), "N_casadas": n, "forte_encontrada": forte_ok,
-            "sigma_usado_nm": sig, "fator_escala_usado": fator_escala}
+            "sigma_usado_nm": sig, "fator_escala_usado": fator_escala, "rho_picos_nm": rho,
+            "I_forte_exp": float(np.max(i_c)) if n else np.nan}
+
+
+def densidade_local(lam_picos, lam_linhas, meia_janela_nm: float = 5.0, faixa=None) -> np.ndarray:
+    """Picos experimentais por nm em ±``meia_janela_nm`` de cada linha.
+
+    A janela é cortada na faixa medida, para não subestimar ρ nas pontas.
+    """
+    lp = np.sort(np.asarray(lam_picos, float))
+    ll = np.asarray(lam_linhas, float)
+    lo, hi = ll - meia_janela_nm, ll + meia_janela_nm
+    if faixa is not None:
+        lo, hi = np.maximum(lo, faixa[0]), np.minimum(hi, faixa[1])
+    n = np.searchsorted(lp, hi, "right") - np.searchsorted(lp, lo, "left")
+    return n / np.clip(hi - lo, 1e-9, None)

@@ -31,6 +31,8 @@ import pandas as pd
 import streamlit as st
 
 from cflibs import atomic, i18n, io, pipeline, plots
+from cflibs import resposta as resp_mod
+from cflibs import stark as stark_mod
 from cflibs.instrumento import PerfilInstrumento
 from cflibs.matching import CRITERIOS_AMBIGUIDADE, PESOS_AMBIGUIDADE
 from cflibs.pipeline import CANDIDATOS_PADRAO, Configuracao
@@ -53,6 +55,7 @@ ss.setdefault("elementos", ss.elementos_ms)
 ss.setdefault("amostra_info", {"nome": "", "matriz": "", "observacoes": ""})
 ss.setdefault("mensagens", [])
 ss.setdefault("idioma", "pt")
+ss.setdefault("plasma", None)
 
 
 _IDIOMA = ss.idioma
@@ -114,6 +117,7 @@ def _rodar():
             st.exception(erro)
             return
     ss.resultado = r
+    ss.plasma = None
 
 
 def _w(widget, rotulo, obj, campo, conv=None, **kw):
@@ -198,14 +202,16 @@ with st.sidebar:
             ss.entrada_txt = r
     ss.entrada = st.text_input(_t("Caminho da pasta ou do .rar"), key="entrada_txt",
                                help=_t("Pasta com arquivos .esf, ou um arquivo .rar com eles."))
-    enviados = st.file_uploader(_t("...ou envie os arquivos (.rar ou vários .esf)"),
-                                type=["rar", "esf"], accept_multiple_files=True)
+    enviados = st.file_uploader(_t("...ou envie os arquivos (.rar, .esf, .csv ou .txt)"),
+                                type=["rar", "esf", "csv", "txt"], accept_multiple_files=True)
     if enviados:
         destino = Path(tempfile.gettempdir()) / "cflibs_envio" / enviados[0].name.rsplit(".", 1)[0]
         destino.mkdir(parents=True, exist_ok=True)
         for f in enviados:
             (destino / f.name).write_bytes(f.getbuffer())
-        alvo = destino / enviados[0].name if enviados[0].name.lower().endswith(".rar") else destino
+        alvo = (destino / enviados[0].name
+                if enviados[0].name.lower().endswith((".rar", ".csv", ".txt")) and len(enviados) == 1
+                else destino)
         if str(alvo) != ss.entrada:
             ss.entrada = str(alvo)
             st.success(_t("Arquivos recebidos em {destino}", destino=destino))
@@ -269,7 +275,8 @@ cfg: Configuracao = ss.cfg
 r = ss.resultado
 
 abas = st.tabs([_t("Amostra"), _t("Pré-processamento (WTH)"), _t("Detecção de picos"), _t("Lorentzianas"),
-                _t("Identificação (NIST)"), _t("Dúvidas"), _t("Calibração"), _t("Exportar")])
+                _t("Identificação (NIST)"), _t("Dúvidas"), _t("Calibração"), _t("Plasma (CF-LIBS)"),
+                _t("Exportar")])
 
 
 def _quadro_meios(lmin: float, lmax: float, meio: str):
@@ -790,10 +797,122 @@ with abas[6]:
         st.caption(_t("Para criar ou ampliar o perfil, rode uma amostra de referência com a autocalibração "
                       "válida."))
 
+    # ---- resposta espectral ------------------------------------------------
+    st.divider()
+    st.header(_t("Resposta espectral (eficiência por λ)"))
+    st.caption(_t("Meça uma lâmpada de irradiância calibrada (deutério no UV, tungstênio-halogênio no visível) "
+                  "com a mesma fibra e geometria. ε(λ) = (lâmpada − escuro) / (t_int · irradiância certificada); "
+                  "a análise de plasma divide as áreas por ε(λ) antes do gráfico de Boltzmann."))
+    if perfil is None:
+        st.info(_t("Crie o perfil do aparelho primeiro: a resposta fica guardada nele."))
+    else:
+        rp = perfil.obter_resposta()
+        if rp is not None:
+            st.success(_t("Resposta no perfil: {a:.0f}–{b:.0f} nm ({fonte}).", a=rp.faixa_nm[0],
+                          b=rp.faixa_nm[1], fonte=rp.fonte or "—"))
+            _grafico(plots.figura_resposta(rp), width="stretch")
+        c = st.columns(3)
+        f_med = c[0].file_uploader(_t("Espectro da lâmpada medido (2 colunas: λ, contagens)"),
+                                   type=["csv", "txt", "tsv", "dat"], key="up_lampada")
+        f_cert = c[1].file_uploader(_t("Certificado da lâmpada (2 colunas: λ, irradiância)"),
+                                    type=["csv", "txt", "tsv", "dat"], key="up_certificado")
+        f_esc = c[2].file_uploader(_t("Escuro (opcional, 2 colunas)"), type=["csv", "txt", "tsv", "dat"],
+                                   key="up_escuro")
+        c = st.columns(3)
+        t_int = c[0].number_input(_t("Tempo de integração (s)"), 1e-6, 1e4, 1.0, format="%.4g")
+        suav = c[1].number_input(_t("Suavização (nm)"), 0.0, 50.0, 2.0, 0.5)
+        fonte_l = c[2].text_input(_t("Lâmpada e certificado"), "")
+        c = st.columns(2)
+        if c[0].button(_t("Calcular e guardar no perfil"), disabled=not (f_med and f_cert)):
+            try:
+                med = resp_mod.ler_tabela_dois_campos(f_med, ("Wavelength", "Intensidade"))
+                cert = resp_mod.ler_tabela_dois_campos(f_cert)
+                esc = resp_mod.ler_tabela_dois_campos(f_esc, ("Wavelength", "Intensidade")) if f_esc else None
+                nova = resp_mod.resposta_por_lampada(med, cert, esc, t_int, suav, fonte_l)
+                perfil.definir_resposta(nova)
+                cfg.perfil_instrumento = perfil.para_dict()
+                st.rerun()
+            except Exception as erro:  # noqa: BLE001
+                st.error(_t("Não foi possível calcular a resposta: {e}", e=erro))
+        if rp is not None and c[1].button(_t("Remover resposta do perfil")):
+            perfil.definir_resposta(None)
+            cfg.perfil_instrumento = perfil.para_dict()
+            st.rerun()
+
+# --------------------------------------------------------------------------
+# Plasma (Fase B)
+# --------------------------------------------------------------------------
+with abas[7]:
+    st.header(_t("Plasma: temperatura, densidade eletrônica, LTE e composição"))
+    st.caption(_t("Boltzmann/Saha-Boltzmann com as linhas do NIST dos elementos presentes, n_e por alargamento "
+                  "Stark, critérios de LTE (McWhirter; tempo de relaxação e difusão de Cristoforetti et al., "
+                  "2010) e composição normalizada (Ciucci et al., 1999)."))
+    if r is None:
+        st.info(_t("Rode a análise primeiro."))
+    else:
+        presentes = r["resumo"].loc[r["resumo"]["presente"], "Elemento"].tolist() if not r["resumo"].empty else []
+        els_p = st.multiselect(_t("Elementos do plasma"), presentes, presentes, key="plasma_elementos")
+        c = st.columns(3)
+        modo_ne = c[0].radio(_t("Densidade eletrônica"), ["stark", "fixa"],
+                             format_func=lambda m: _t({"stark": "Tabela de Stark", "fixa": "Valor fixo"}[m]),
+                             key="plasma_modo_ne")
+        ne_fixa = c[1].number_input(_t("n_e fixa (cm⁻³)"), 1e13, 1e20, 1e17, format="%.3e",
+                                    disabled=modo_ne != "fixa")
+        f_stark = c[2].file_uploader(_t("Tabela de Stark preenchida (CSV)"), type=["csv"], key="up_stark")
+        st.download_button(_t("Baixar modelo da tabela de Stark (.csv)"),
+                           (Path(stark_mod.__file__).parent / "data" / "stark.csv").read_bytes(),
+                           file_name="stark_modelo.csv", mime="text/csv")
+        c = st.columns(3)
+        cal = r["calibracao"]
+        fw_ini = float(cal.fwhm_instrumental_nm) if cal is not None and np.isfinite(cal.fwhm_instrumental_nm) else 0.0
+        fw_inst = c[0].number_input(_t("FWHM instrumental (nm)"), 0.0, 1.0, fw_ini, 0.001, format="%.4f")
+        atraso = c[1].number_input(_t("Atraso de aquisição (µs)"), 0.0, 1000.0, 0.5, 0.1)
+        tam = c[2].number_input(_t("Tamanho do plasma (mm)"), 0.01, 100.0, 1.0, 0.1)
+        perfil_p = PerfilInstrumento.de_dict(cfg.perfil_instrumento) if cfg.perfil_instrumento else None
+        rp = perfil_p.obter_resposta() if perfil_p is not None else None
+        st.caption(_t("Resposta espectral: {s}.", s=_t("usando a do perfil") if rp is not None
+                      else _t("não corrigida (meça uma lâmpada na aba Calibração)")))
+        if st.button(_t("Calcular plasma"), type="primary", disabled=not els_p):
+            try:
+                tab = None
+                if modo_ne == "stark":
+                    tab = stark_mod.carregar_tabela_stark(pd.read_csv(f_stark, comment="#")) if f_stark \
+                        else stark_mod.carregar_tabela_stark()
+                with st.spinner(_t("Calculando...")):
+                    ss.plasma = pipeline.analisar_plasma(
+                        r["picos"], els_p, ne_cm3=ne_fixa if modo_ne == "fixa" else None,
+                        fwhm_instrumental_nm=fw_inst, resposta=rp, tabela_stark=tab,
+                        atraso_s=atraso * 1e-6 if atraso > 0 else None, escala_comprimento_mm=tam)
+            except Exception as erro:  # noqa: BLE001
+                ss.plasma = None
+                st.error(_t("Não foi possível calcular o plasma: {e}", e=erro))
+        pr = ss.get("plasma")
+        if pr:
+            b = pr["boltzmann"]
+            c = st.columns(4)
+            c[0].metric(_t("T (eV)"), f"{b.T_eV:.3f} ± {b.sigma_T_eV:.3f}")
+            c[1].metric("T (K)", f"{b.T_K:,.0f}")
+            c[2].metric(_t("n_e (cm⁻³)"), f"{pr['ne_cm3']:.2e}")
+            c[3].metric("R²", f"{b.r2:.3f}")
+            _grafico(plots.figura_boltzmann(b), width="stretch", key="graf_boltzmann_plasma")
+            st.subheader(_t("Critérios de LTE"))
+            m = pr["mcwhirter"]
+            (st.success if m["passa"] else st.error)(
+                _t("McWhirter: n_e = {ne:.2e} cm⁻³, mínimo {mn:.2e} cm⁻³.", ne=m["ne"], mn=m["ne_minimo"]))
+            if not pr["lte"].empty:
+                st.dataframe(_df(pr["lte"]), hide_index=True, width="stretch")
+                st.caption(_t("Temporal: τ_rel / atraso ≤ 0,1. Espacial: λ_difusão / tamanho do plasma ≤ 0,1. "
+                              "São estimativas de ordem de grandeza (⟨g⟩ = 0,2)."))
+            if not pr["ne_por_linha"].empty:
+                st.subheader(_t("n_e por linha"))
+                st.dataframe(_df(pr["ne_por_linha"]), hide_index=True, width="stretch")
+            st.subheader(_t("Composição"))
+            st.dataframe(_df(pr["composicao"]), hide_index=True, width="stretch")
+
 # --------------------------------------------------------------------------
 # Exportar
 # --------------------------------------------------------------------------
-with abas[7]:
+with abas[8]:
     st.header(_t("Exportar"))
     if r is None:
         st.info(_t("Rode a análise primeiro."))

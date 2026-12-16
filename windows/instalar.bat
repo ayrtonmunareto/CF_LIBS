@@ -3,7 +3,10 @@ chcp 65001 >nul
 title cflibs - instalacao
 setlocal
 rem Ramo do GitHub a baixar se o projeto nao estiver ao lado deste arquivo
-set "RAMO=claude/project-thread-k4sjsj"
+rem Ramo do GitHub: "main" (versao aprovada). Para testar um PR antes de
+rem aprovar, rode no terminal:  instalar.bat nome-do-ramo
+set "RAMO=main"
+if not "%~1"=="" set "RAMO=%~1"
 echo ============================================
 echo   cflibs - instalacao (so precisa uma vez)
 echo ============================================
