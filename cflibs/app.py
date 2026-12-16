@@ -202,7 +202,7 @@ with st.sidebar:
             ss.entrada_txt = r
     ss.entrada = st.text_input(_t("Caminho da pasta ou do .rar"), key="entrada_txt",
                                help=_t("Pasta com arquivos .esf, ou um arquivo .rar com eles."))
-    enviados = st.file_uploader(_t("...ou envie os arquivos (.rar ou vários .esf)"),
+    enviados = st.file_uploader(_t("...ou envie os arquivos (.rar, .esf, .csv ou .txt)"),
                                 type=["rar", "esf", "csv", "txt"], accept_multiple_files=True)
     if enviados:
         destino = Path(tempfile.gettempdir()) / "cflibs_envio" / enviados[0].name.rsplit(".", 1)[0]

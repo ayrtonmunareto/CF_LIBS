@@ -45,7 +45,7 @@ EN = {
     "Arquivo .rar": ".rar file",
     "Caminho da pasta ou do .rar": "Path to the folder or .rar",
     "Pasta com arquivos .esf, ou um arquivo .rar com eles.": "Folder with .esf files, or a .rar file containing them.",
-    "...ou envie os arquivos (.rar ou vários .esf)": "...or upload the files (.rar or several .esf)",
+    "...ou envie os arquivos (.rar, .esf, .csv ou .txt)": "...or upload the files (.rar, .esf, .csv or .txt)",
     "Arquivos recebidos em {destino}": "Files received in {destino}",
     "Usando os arquivos enviados (o campo de caminho é ignorado enquanto houver envio).":
         "Using the uploaded files (the path field is ignored while there is an upload).",
